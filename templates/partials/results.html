@@ -5,6 +5,13 @@
 {% elif not results %}
 <div class="alert alert-warning text-center shadow-sm rounded-3" role="alert">
     No results found. Please try a different search query.
+    {% if AUTH_ENABLED and CURRENT_ACCOUNT and not CURRENT_ACCOUNT.guest and 'request' in CURRENT_ACCOUNT.capabilities and search_query %}
+    <div class="mt-2">
+      <button type="button" class="btn btn-sm btn-outline-primary" data-wish-open data-wish-query="{{ search_query }}">
+        <i class="bi bi-stars me-1"></i>Not on MyAnonaMouse? Ask for it
+      </button>
+    </div>
+    {% endif %}
 </div>
 {% else %}
 {% set type_specific_torrent_categories = TYPE_SPECIFIC_TORRENT_CATEGORIES | default([], true) %}
@@ -33,6 +40,91 @@
 {% endif %}
 {% endmacro %}
 
+{# Pages of results: MAM returns one page per search, so each page is a new search. #}
+{% macro render_pager(pager, position) %}
+{% if pager and pager.total_pages > 1 %}
+<nav class="results-pager d-flex flex-wrap justify-content-center align-items-center gap-2 {{ 'mt-3' if position == 'bottom' else 'mb-2' }}"
+    aria-label="Result pages ({{ position }})">
+    <ul class="pagination pagination-sm mb-0 flex-wrap justify-content-center">
+        <li class="page-item{% if not pager.has_previous %} disabled{% endif %}">
+            <button type="button" class="page-link results-page-btn" data-page="{{ pager.page - 1 }}"
+                aria-label="Previous page" {% if not pager.has_previous %}disabled{% endif %}>&laquo;</button>
+        </li>
+        {% for number in pager.pages %}
+        {% if number is none %}
+        <li class="page-item disabled"><span class="page-link">&hellip;</span></li>
+        {% elif number == pager.page %}
+        <li class="page-item active" aria-current="page"><span class="page-link">{{ number }}</span></li>
+        {% else %}
+        <li class="page-item"><button type="button" class="page-link results-page-btn" data-page="{{ number }}">{{ number }}</button></li>
+        {% endif %}
+        {% endfor %}
+        <li class="page-item{% if not pager.has_next %} disabled{% endif %}">
+            <button type="button" class="page-link results-page-btn" data-page="{{ pager.page + 1 }}"
+                aria-label="Next page" {% if not pager.has_next %}disabled{% endif %}>&raquo;</button>
+        </li>
+    </ul>
+</nav>
+{% endif %}
+{% endmacro %}
+
+{# The card's Download (or Request / Sign in) button: in the desktop actions column, and below
+   992px in a download_slot (see below). #}
+{% macro download_button(result, size='btn-sm') %}
+                {# can_download is decided server-side from the account's download policy. #}
+                {% set member = CURRENT_ACCOUNT if (AUTH_ENABLED and CURRENT_ACCOUNT and not IS_ADMIN) else None %}
+                {% set can_request = member and 'request' in member.capabilities %}
+                {% set browse_only = member and not result.can_download and not can_request %}
+                {% set needs_request = member and not result.can_download and can_request %}
+                {% if browse_only and member.guest %}
+                <a class="btn btn-outline-primary {{ size }} w-100 fw-semibold" href="{{ request.root_path }}/login"
+                    title="{{ 'Guests can only download freeleech books here. Sign in to get this one.' if 'download' in member.capabilities else 'Guests can search and browse. Sign in to download or request books.' }}">
+                    <i class="bi bi-box-arrow-in-right me-1"></i> Sign in to get this
+                </a>
+                {% elif browse_only %}
+                <button type="button" class="btn btn-outline-secondary {{ size }} w-100 fw-semibold" disabled
+                    title="This account can search and browse only.">
+                    <i class="bi bi-eye me-1"></i> Browse only
+                </button>
+                {% else %}
+                <button type="button" class="btn {{ 'btn-outline-primary' if needs_request else 'btn-primary' }} {{ size }} w-100 shadow-sm fw-semibold add-to-client-button"
+                    {% if needs_request %}data-requires-request="1"{% endif %}
+                    data-torrent-url="{{ result.download_link | safe }}" data-author="{{ result.author_info }}"
+                    data-narrator="{{ result.narrator_info }}" data-title="{{ result.title }}" data-id="{{ result.id }}" data-size="{{ result.size }}" data-seeders="{{ result.seeders }}"
+                    data-free="{{ result.free }}" data-vip-freeleech="{{ result.vip_freeleech }}"
+                    data-personal-freeleech="{{ result.personal_freeleech }}"
+                    data-fl-vip="{{ result.fl_vip }}"
+                    data-main-cat="{{ result.main_cat }}" data-series-info="{{ result.series_info | escape }}"
+                    data-catname="{{ result.catname or '' }}" data-poster-type="{{ result.poster_type or '' }}" data-filetype="{{ result.filetype or result.filetypes or '' }}" {% if
+                    CLIENT_STATUS !='CONNECTED' and not needs_request %}disabled{% endif %}>
+                    {% if needs_request %}
+                    <i class="bi bi-inbox me-1"></i> Request
+                    {% else %}
+                    <i class="bi bi-cloud-arrow-down-fill me-1"></i> Download
+                    {% endif %}
+                </button>
+                {% endif %}
+{% endmacro %}
+
+{# Below 992px the button sits at the bottom of the details column, with the download status
+   just above it. #}
+{% macro download_slot(result) %}
+<div class="result-download-slot d-lg-none mt-auto pt-2" {% if CLIENT_STATUS !='CONNECTED' %}title="Torrent client is not connected."{% endif %}>
+    <div class="response-message-result small"></div>
+    <div class="torrent-status-container small"></div>
+    <div class="d-grid">
+        {{ download_button(result, 'py-2') }}
+    </div>
+</div>
+{% endmacro %}
+
+{% if pager and pager.first %}
+<div class="results-range small text-body-secondary text-center mb-2" data-results-found="{{ pager.found or '' }}">
+    Showing {{ "{:,}".format(pager.first) }}–{{ "{:,}".format(pager.last) }}{% if pager.found %} of {{ "{:,}".format(pager.found) }}{% endif %}
+</div>
+{% endif %}
+{{ render_pager(pager, 'top') }}
+
 {% for result in results %}
 <div class="card result-card rounded-3 my-3 result-item" data-torrent-id="{{ result.id }}"
     data-search-id="{{ search_id | default('', true) }}"
@@ -43,12 +135,24 @@
 
     <div class="row g-0">
 
-        <div class="col-6 col-md-6 col-lg-4 pt-3 px-3 pb-0 pb-md-3 d-flex flex-column justify-content-center">
-            <div>
+        <div class="col-6 col-md-6 col-lg-4 p-3 d-flex flex-column justify-content-center gap-2">
+            <div class="result-cover-frame">
                 <img class="img-fluid results-thumb rounded" src="{{ url_for('proxy_thumbnail', url=result.thumbnail) }}"
                     alt="Thumbnail" loading="lazy"
                     style="width: 100%; height: auto; max-height:400px; object-fit: contain;"
-                    onerror="handleResultThumbnailError(this);">
+                    onload="fitResultCover(this);" onerror="handleResultThumbnailError(this);">
+            </div>
+
+            {# Below 992px the file facts and badges sit under the cover; from 992px they are in #footer. #}
+            <div class="result-facts d-lg-none mt-auto">
+                <div class="result-facts__line">
+                    <span class="result-meta{% if 'file_size' not in enabled_fields %} d-none{% endif %}" data-result-field="file_size">{{ result.size.replace('iB', 'B') }}</span>
+                    <span class="result-meta{% if 'file_type' not in enabled_fields %} d-none{% endif %}" data-result-field="file_type">{{ result.filetype or result.filetypes or "Unknown" }}</span>
+                    <span class="result-meta{% if 'language' not in enabled_fields %} d-none{% endif %}" data-result-field="language">{{ result.language_name or "Unknown" }}</span>
+                    <span class="result-facts__count result-meta{% if 'snatches' not in enabled_fields %} d-none{% endif %}" data-result-field="snatches" title="Snatches"><i class="bi bi-download"></i>{{ result.times_completed or 0 }}</span>
+                    <span class="result-facts__count result-facts__seeders result-meta{% if 'seeders' not in enabled_fields %} d-none{% endif %}" data-result-field="seeders" title="Seeders"><i class="bi bi-arrow-up"></i>{{ result.seeders }}</span>
+                </div>
+                <div class="badge-container result-pills">{{ render_badges(result) }}</div>
             </div>
         </div>
 
@@ -97,7 +201,7 @@
                 <div class="hardcover-match hardcover-match--pending d-flex flex-column gap-1 text-decoration-none pe-none">
                     <div class="d-flex align-items-center gap-1 text-body-secondary" style="font-size: 0.7rem;">
                         <img src="{{ url_for('static', filename='icons/hardcover.png') }}" alt="" style="width: 0.8rem; height: 0.8rem; object-fit: contain;" loading="lazy">
-                        <span class="text-uppercase fw-semibold" style="letter-spacing: 0.05em;">Hardcover</span>
+                        <span class="hardcover-wordmark text-uppercase fw-semibold" style="letter-spacing: 0.05em;">Hardcover</span>
                     </div>
                     <div class="d-flex align-items-center gap-1" style="font-size: 0.8rem;">
                         <span class="spinner-border spinner-border-sm" aria-hidden="true" style="width: 0.6rem; height: 0.6rem; border-width: 0.1em;"></span>
@@ -108,7 +212,7 @@
             {% endif %}
 
             <div id="footer"
-                class="d-flex justify-content-between align-items-center border-top border-secondary-subtle pt-2 text-body-secondary small mt-auto w-100">
+                class="d-none d-lg-flex justify-content-between align-items-center border-top border-secondary-subtle pt-2 text-body-secondary small mt-auto w-100">
 
                 <div class="d-flex flex-column flex-lg-row flex-wrap align-items-start align-items-lg-center">
 
@@ -165,54 +269,25 @@
                         {% endif %}
                     </div>
 
-                    <div id="abbreviated" class="badge-container d-flex d-sm-none flex-column align-items-end gap-1">
-
-                        {% if result.my_snatched == 1 %}
-                        <span class="badge bg-success" style="font-size: 0.6rem;" data-bs-toggle="tooltip"
-                            data-bs-placement="left" title="Downloaded">DL</span>
-                        {% endif %}
-
-                        {% if result.vip == 1 %}
-                        <span class="badge bg-warning text-dark" style="font-size: 0.6rem;">VIP</span>
-                        {% endif %}
-
-                        {% if result.free == 1 %}
-                        <span class="badge bg-info text-dark" style="font-size: 0.6rem;" data-bs-toggle="tooltip"
-                            data-bs-placement="left" title="Public Freeleech">FL</span>
-                        {% elif result.personal_freeleech == 1 %}
-                        <span class="badge bg-info text-dark" style="font-size: 0.6rem;" data-bs-toggle="tooltip"
-                            data-bs-placement="left" title="Personal Freeleech">FL</span>
-                        {% elif result.fl_vip == 1 and IS_VIP_ACTIVE %}
-                        <span class="badge bg-info text-dark" style="font-size: 0.6rem;" data-bs-toggle="tooltip"
-                            data-bs-placement="left" title="VIP Freeleech">FL</span>
-                        {% endif %}
-
-                    </div>
-
                 </div>
 
             </div>
 
+            {% if result.has_download %}
+            {{ download_slot(result) }}
+            {% endif %}
         </div>
 
         <div class="col-lg-3 d-none d-lg-block actions-column-adaptive p-3 d-flex flex-column justify-content-center">
-            {% if result.download_link %}
+            {% if result.has_download %}
             <div class="d-grid gap-2" style="width:100%" {% if CLIENT_STATUS !='CONNECTED'
                 %}title="Torrent client is not connected." {% endif %}>
 
-                <button type="button" class="btn btn-primary btn-sm w-100 shadow-sm fw-semibold add-to-client-button"
-                    data-torrent-url="{{ result.download_link | safe }}" data-author="{{ result.author_info }}"
-                    data-narrator="{{ result.narrator_info }}" data-title="{{ result.title }}" data-id="{{ result.id }}" data-size="{{ result.size }}"
-                    data-free="{{ result.free }}" data-vip-freeleech="{{ result.vip_freeleech }}"
-                    data-personal-freeleech="{{ result.personal_freeleech }}"
-                    data-fl-vip="{{ result.fl_vip }}"
-                    data-main-cat="{{ result.main_cat }}" data-series-info="{{ result.series_info | escape }}"
-                    data-catname="{{ result.catname or '' }}" data-filetype="{{ result.filetype or result.filetypes or '' }}" {% if
-                    CLIENT_STATUS !='CONNECTED' %}disabled{% endif %}>
-                    <i class="bi bi-cloud-arrow-down-fill me-1"></i> Download
-                </button>
+                {% set member = CURRENT_ACCOUNT if (AUTH_ENABLED and CURRENT_ACCOUNT and not IS_ADMIN) else None %}
+                {{ download_button(result) }}
 
-                <div class="form-floating mt-1">
+                {# Only administrators choose a category; everyone else's downloads use the default for the book's type. #}
+                <div class="form-floating mt-1{% if member %} d-none{% endif %}">
                     {% set category_ns = namespace(selected=default_client_category) %}
                     {% for rule in type_specific_torrent_categories if rule.default_main_cat == (result.main_cat | string) and rule.default_torrent_category %}
                     {% set category_ns.selected = rule.default_torrent_category %}
@@ -243,14 +318,17 @@
         </div>
     </div>
 
+    {% if not result.has_download %}
     <div class="row g-0 d-lg-none">
         <div class="col-12 px-2 pb-3">
             <div class="response-message-result mt-1 small"></div>
             <div class="torrent-status-container small"></div>
         </div>
     </div>
+    {% endif %}
 </div>
 {% endfor %}
+{{ render_pager(pager, 'bottom') }}
 
 <script>
     (function () {

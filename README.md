@@ -28,7 +28,7 @@ MouseSearch is a self-hosted web application that provides a clean, fast search 
 * **Freeleech Tools:** VIP Freeleech awareness in search results, a bonus-store wedge purchase button in the MAM status area, a personal Freeleech wedge button in the download confirmation dialog, and an optional setting to auto-spend an existing wedge on download.
 * **Enhanced Details UI:** Responsive cards, improved book details layout, a high-res cover lightbox, and a **MediaInfo Inspector** tree for viewing technical file metadata.
 * **Live Torrent Polling:** After adding a torrent, the UI polls your torrent client to show its download status (e.g., "Downloading 50%", "Seeding") in real-time in results and the book details modal. Designates previously downloaded torrents as "Downloaded".
-* **Send to Kindle:** Email finished e-books (EPUB/PDF/DOCX) to your Kindle's `@kindle.com` address over SMTP, like Calibre's "Email to Kindle" — via a button in the book details view, or automatically when an e-book download finishes (opt-in; each book is sent once and audiobooks are never sent). The connection test checks SMTP connectivity and authentication without sending email. Successful sending means the SMTP server accepted the message; Kindle delivery is not confirmed. Configure it under Settings → Kindle, and add the sender address to Amazon's Approved Personal Document E-mail List.
+* **Send to Kindle:** Email finished e-books (EPUB/PDF/DOCX) to your Kindle's `@kindle.com` address over SMTP, like Calibre's "Email to Kindle" — via a button in the book details view, or automatically when an e-book download finishes (opt-in; each book is sent once and audiobooks are never sent). The connection test checks SMTP connectivity and authentication without sending email. Successful sending means the SMTP server accepted the message; Kindle delivery is not confirmed. Configure it under Settings → Kindle, and add the sender address to Amazon's Approved Personal Document E-mail List. With sign-in on, each person can enter their own `@kindle.com` address (and turn on automatic sending) under **Profile & preferences**; the shared address and automatic-send switch in Settings are for administrators' own downloads, and users' books never go to the shared Kindle.
 * **Template-Based Organization Paths:** Define a default relative path template (e.g., `{Author}/{Title}` or `{Category}/{Genre}/{Author}/{Title}`) with token helpers and live preview in Settings.
 * **[BETA] Auto-Organization:** (See details below) Automatically organizes completed audiobooks from your download folder to a clean library structure (e.g., `Author/Title/file.m4b`) using either hardlinks (instant, no space used) or file copies, with a default destination path plus optional media-type-specific destination paths.
 
@@ -228,6 +228,11 @@ MouseSearch supports modular torrent clients. Currently supported: **qBittorrent
 | `QB_FORCE_START` | No | qBittorrent only. Set to `true` to force-start each torrent immediately after MouseSearch adds it. Defaults to `false`. |
 | `RTORRENT_DIGEST_AUTH` | No | rTorrent only. Set to `true` to use HTTP Digest authentication instead of Basic auth. Required by some seedbox providers. Defaults to `false`. |
 
+Client versions differ in a few ways that matter here:
+
+- **Transmission** answers only host names on its `rpc-host-whitelist` (Transmission 2.94 enforces this even for a Docker container name). If MouseSearch reports "421 Misdirected Request", add the host name from `TORRENT_CLIENT_URL` to `rpc-host-whitelist` in Transmission's `settings.json`, or use Transmission's IP address. Transmission before 4.0 has no labels, so it offers no categories.
+- **Deluge** needs its Label plugin for categories.
+
 #### rTorrent / ruTorrent endpoints
 
 MouseSearch talks to rTorrent over **XML-RPC**, so `TORRENT_CLIENT_URL` must point at an XML-RPC endpoint. Pointing it at the ruTorrent WebUI itself (e.g. `https://seedbox.example.com/rutorrent/`) will not work — that URL serves HTML, and MouseSearch will fail to parse the response.
@@ -318,7 +323,8 @@ For book enrichment only, the minimum required scope is `read:catalog:search`. L
 | `AUTO_ORGANIZE_ON_SCHEDULE` | No | Set to `true` to enable scheduled auto-organization. Defaults to `false`. |
 | `AUTO_ORGANIZE_INTERVAL_HOURS` | No | Number of hours between scheduled organization scans (only applies if `AUTO_ORGANIZE_ON_SCHEDULE` is `true`). Defaults to `1`. |
 | `AUTO_ORGANIZE_USE_COPY` | No | Set to `true` to copy files instead of hardlinking. Useful if download/organize paths are on different filesystems. Defaults to `false`. |
-| `DEFAULT_RELATIVE_PATH_TEMPLATE` | No | Default relative folder template used for organization paths. Supports `{Author}`, `{AuthorLastFirst}`, `{FirstAuthor}`, `{FirstAuthorLastFirst}`, `{Narrator}`, `{Series}`, `{SeriesNumber}`, `{Title}`, `{Category}`, `{Genre}`, `{Format}`, and `{Year}` tokens, plus optional text such as `{ - Series}` (see [Path Customization](#path-customization)). Defaults to `{Author}/{Title}`. |
+| `AUTO_ORGANIZE_SAVE_COVER` | No | Set to `true` to save each book's MyAnonaMouse cover as `cover.jpg` (or `.png`/`.webp`) in its organized folder. Never replaces an existing cover file. Defaults to `false`. |
+| `DEFAULT_RELATIVE_PATH_TEMPLATE` | No | Default relative folder template used for organization paths. Supports `{Author}`, `{AuthorLastFirst}`, `{FirstAuthor}`, `{FirstAuthorLastFirst}`, `{Narrator}`, `{Series}`, `{SeriesNumber}`, `{Title}`, `{Category}`, `{Genre}`, `{Format}`, and `{Year}` tokens, plus optional text such as `{ - Series}` (see [Path Customization](#path-customization)). Leave it blank in the Settings UI for no subfolder. Defaults to `{Author}/{Title}`. |
 | `ORGANIZED_PATH` | If auto-organization is enabled | The default *container* path for your organized library (e.g., `/downloads/organized/`). Additional destination paths can be configured from the Settings UI and assigned to media types. |
 | `LOCAL_TORRENT_DOWNLOAD_PATH` | If auto-organization is enabled | The local path MouseSearch can access for completed torrent files (e.g., `/downloads/torrents/`). |
 | `REMOTE_TORRENT_DOWNLOAD_PATH` | No | Optional remote/client-side view of that same download directory. Recommended when your torrent client runs in a different filesystem namespace, such as Docker vs bare metal. |
@@ -358,6 +364,9 @@ If `AUTO_TASK_WEBHOOK_URL` is set, MouseSearch sends webhook notifications for:
 * `auto_organize_on_download`
 * `auto_organize_on_schedule`
 * `watch_grabbed`
+* `book_request` (someone requested a book; includes `{title}`, `{author}`, `{requested_by}`, `{media_type}` and `{note}`)
+* `book_problem` (someone reported a problem with a book; `{reported_by}` instead of `{requested_by}`)
+* `account_health` (a new problem with the MyAnonaMouse account: an unsatisfied torrent that isn't seeding or an unfinished one that stopped downloading, a torrent deleted from MyAnonaMouse still in the client, hit & run risks, the unsatisfied limit getting close, the ratio at or below 2.0 or 1.0, tracker errors or connectability; `{message}` lists them)
 
 Set `AUTO_TASK_WEBHOOK_EVENTS` if you only want a subset of those events.
 
@@ -376,6 +385,22 @@ AUTO_TASK_WEBHOOK_EVENTS=["auto_buy_vip","auto_buy_upload_ratio","auto_buy_uploa
 AUTO_TASK_WEBHOOK_METHOD=POST
 AUTO_TASK_WEBHOOK_PARAMS={"source":"mousesearch","event":"{event}","status":"{status}"}
 AUTO_TASK_WEBHOOK_BODY={"status":"{status}","summary":"{summary}"}
+```
+
+Example: new book requests and problem reports to [ntfy](https://ntfy.sh) (the message is the summary, e.g. `Task=Book request. Title=… Requested by=kid`):
+
+```env
+AUTO_TASK_WEBHOOK_URL=https://ntfy.sh/my-mousesearch-topic
+AUTO_TASK_WEBHOOK_EVENTS=book_request,book_problem
+AUTO_TASK_WEBHOOK_BODY={summary}
+```
+
+Example: [Gotify](https://gotify.net) (create an application in Gotify for its token):
+
+```env
+AUTO_TASK_WEBHOOK_URL=https://gotify.example.com/message
+AUTO_TASK_WEBHOOK_PARAMS=token=YOUR_APP_TOKEN
+AUTO_TASK_WEBHOOK_BODY={"title":"MouseSearch: {task}","message":"{summary}"}
 ```
 
 Example `GET` webhook:
@@ -480,6 +505,10 @@ MouseSearch supports configurable default organization templates via Settings ->
 
   Tokens that have no value collapse out of the path rather than leaving an empty folder level, so `{Author}/{Series}/{Title}` yields `Frank Herbert/Dune` for a standalone book. To reproduce a `Audiobooks/Science Fiction/Frank Herbert/Dune` layout, use `{Category}/{Genre}/{Author}/{Title}`.
 
+  **No subfolder:** leave the template blank to put each torrent's files (and any folders inside it) straight into the destination folder, for example a Calibre auto-add folder. It works for the global template, for one media type (switch on that type's custom template and leave it empty, e.g. e-books flat while audiobooks keep their folders), or for a single download in the Confirm Download dialog. A media type whose template switch is off uses the global template. **Save Cover Image** is skipped for these, since every book would share one `cover.jpg`. If a book's file has the same name as a different file already in the folder (two audiobooks that both have `01.mp3`, say), MouseSearch links none of that book's files, overwrites nothing, and leaves it pending with a warning, so books are never mixed together.
+
+  Before this, a blank template meant `{Author}/{Title}`. On first start, MouseSearch sets a blank default template to `{Author}/{Title}` and turns off blank media-type templates once, so existing setups keep organizing exactly as before.
+
   **Series-number padding:** `{SeriesNumber}` stays unpadded. Use `{SeriesNumber:02}` or an optional group like `{ #SeriesNumber:02}` to add leading zeros. Fractional positions keep their fraction (`1.5` → `01.5`), larger positions are never truncated, and absent numbers stay blank. Non-numeric positions are left unchanged. This changes new organization paths; existing folders are not renamed.
 
   **Optional text:** put fixed text inside the braces, next to the token name, to include it only when that token has a value. `{prefix Token suffix}` renders as `prefix + value + suffix`, or nothing at all when the token is empty. For example, `{Author}/{Title}{ - Series}{ #SeriesNumber}{ (Year)}` yields:
@@ -516,6 +545,7 @@ You can control two separate aspects of auto-organization:
 - **`AUTO_ORGANIZE_ON_SCHEDULE`**: Periodically check for unorganized files at a configurable interval (mainly used as a backup to the ON_ADD functionality).
 - **`AUTO_ORGANIZE_INTERVAL_HOURS`**: How often (in hours) to run the scheduled organization scan (defaults to 1 hour).
 - **`AUTO_ORGANIZE_USE_COPY`**: If set to true, MouseSearch will copy files instead of hardlinking them. Enable this if your downloads and organized library reside on different filesystems/disks.
+- **`AUTO_ORGANIZE_SAVE_COVER`** ("Save Cover Image" in the UI): Saves the book's MyAnonaMouse cover as `cover.jpg` (or `.png`/`.webp`) in each organized book's folder, for apps like Audiobookshelf. An existing cover file is never replaced.
 - **Default Organized Destination Path (UI)**: Base destination path used for organization and as a fallback when no media-type mapping is configured.
 - **Additional Destination Paths (UI)**: Optional extra destination roots; each can be marked as the default for one media type.
 
@@ -573,7 +603,153 @@ Watches are built to protect your account first:
 - **Retries happen automatically.** Matches that can't be grabbed yet (per-run cap, limits, not free) are retried on later runs. If MAM refuses a request (auth, blocked, rate limited), the whole run stops.
 - **Preview** shows what a run would do without grabbing anything, and **History** lists each watch's grabs and errors. Grabs send the `watch_grabbed` webhook event.
 
-Watch data is stored in `DATA_PATH/watches.db`. The settings can also be set as environment variables: `WATCHES_ENABLED`, `WATCHES_ALLOW_WEDGES`, `WATCHES_WEDGE_RESERVE` (default `5`), `WATCHES_UNSAT_RESERVE` (default `10`), `WATCHES_MIN_RATIO` (default `2.0`), `WATCHES_DAILY_GRAB_LIMIT` (default `10`).
+**Users' own watches.** With sign-in on, users can create up to 10 watches of their own (turn this off with *Let users create their own watches*). They see and change only theirs; administrators see everyone's, with the owner's name. A user's watch downloads new freeleech matches their account may download, to the locations set for them and within the same limits; everything else becomes a book request for you to approve (requests don't count toward the daily grab limit, but do count toward the watch's per-run limit). Their watches never spend wedges or ratio, skip books their content limits hide, and stop if their account is disabled or deleted. They hear about matches in MouseSearch and through their personal notifications.
+
+Watch data is stored in `DATA_PATH/watches.db`. The settings can also be set as environment variables: `WATCHES_ENABLED`, `WATCHES_ALLOW_WEDGES`, `WATCHES_ALLOW_USERS` (default `true`), `WATCHES_WEDGE_RESERVE` (default `5`), `WATCHES_UNSAT_RESERVE` (default `10`), `WATCHES_MIN_RATIO` (default `2.0`), `WATCHES_DAILY_GRAB_LIMIT` (default `10`).
+
+---
+
+## Users, Sign-in & Book Requests
+
+Sign-in is **off by default**: MouseSearch works exactly as before, with everyone who can reach it acting as the administrator. Turn it on when you want password protection, or when you share MouseSearch with a household.
+
+### Turning sign-in on
+
+Open **Settings → Users**, switch on **Require sign-in**, enter the administrator username and password you'll use, and save. That account is created (or checked, if it already exists) and your browser is signed in as it, so you can't lock yourself out by turning sign-in on.
+
+For Docker you can also set `AUTH_ENABLED=true` plus `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD`; the administrator is created on first start while there are no accounts yet. If sign-in is on and no account exists, the sign-in page asks you to create the administrator.
+
+### Account types
+
+Each account has a role and, for users, a download setting. Everyone shares the one configured MAM account and torrent client.
+
+| Account | Can do |
+| --- | --- |
+| Administrator | Everything: settings, users, approvals, the MAM account panel, bonus-point purchases, everyone's watches |
+| User: *download anything* | Search and download directly |
+| User: *freeleech only* | Download freeleech torrents directly; request anything else |
+| User: *request everything* | Search and send requests |
+
+Non-administrators never see settings or stored credentials. When a user downloads, MouseSearch takes the download link and freeleech status from its own MAM results rather than from the browser, ignores custom destination paths, and never spends a wedge unless the account is set to *download anything*. MAM cookies are only ever sent to MAM.
+
+MAM download links work without signing in to MAM, so search results only include them for torrents the viewer may download directly. Everyone else sees **Request**, and **Save .torrent** in the book details is disabled.
+
+Only administrators choose where downloads go. Users and guests don't see the category picker or the path fields: their direct downloads use the default category for the book's type and your configured destination and path template, and for requests you pick the category and path when approving. To send one person's books somewhere else (say, a child's own Audiobookshelf library), open their account under **Settings → Users** and set **Where their downloads go**: a torrent-client category and destination for each type of book. Their direct downloads use it, and approving their requests starts from it.
+
+**Request and download limits** (Settings → Users → *Limits for users*) cap how much each user can request and download in a rolling day, week or month: a number of requests, a number of downloads, and gigabytes downloaded. Leave any of them blank for no limit. You can give someone their own limits in their account instead. Administrators have no limits. Requests they cancel give the slot back, and requests you approve don't count toward their downloads, so someone over their download limit is offered a request instead. Their watches follow the same rules: over the download limit, a match becomes a request, and over the request limit it waits for the next run. Each person sees what they've used at the top of **My downloads**.
+
+**Content limits** in the same place hide books from one person: choose MyAnonaMouse content flags (crude language, violence, some or explicit sexual content) and categories. MouseSearch asks MAM to leave flagged books out of their searches, drops anything in a hidden category, refuses those books if they try to download or request them anyway, and turns off search suggestions for them. Flags are only as good as uploaders' tagging.
+
+### Profiles and preferences
+
+With sign-in on, everyone's display choices are their own and follow them to any device: sort order, the details shown on result cards, default search filters, light/dark theme and haptics. **Profile & preferences** in the account menu sets a display name, a profile picture (shown on the account menu; cropped to a square and shrunk in the browser before upload, which also drops photo metadata such as location) and the theme and haptics. Administrators see everyone's pictures in **Settings → Users** and can remove them.
+
+**Download history:** **My downloads** in the account menu lists everything downloaded for you, with its status in the torrent client: your own downloads, your approved requests and what your watches downloaded. Administrators see **Download history** for everyone (or one person) and can remove entries; removing one doesn't touch the torrent.
+
+**Notifications:** each person can connect their own [ntfy](https://ntfy.sh) topic, Gotify server or webhook (JSON: `event`, `title`, `message`, `details`) and pick what they hear about: decisions on their requests and problem reports, their downloads (including approved requests) finishing, and their watches finding books. **Send a test** checks it. MouseSearch only sends its own fixed text to that address; administrators can also choose *New requests and problem reports waiting for me*. New requests are also sent to the [automatic-task webhook](#auto-task-webhook-templates).
+
+New users, guests and anyone who hasn't chosen yet get the shared defaults. An administrator sets those with **Make my choices the default for everyone** in their own Profile. While sign-in is off there's only the shared setting, as before.
+
+### Guest access
+
+**Settings → Users → Guest access** lets people who aren't signed in search and read book details, with no account. It's off by default and only available while sign-in is on. Guests never see settings, account pages or other people's requests; they get a **Sign in** button instead.
+
+Guests act through your MyAnonaMouse account, so only turn this on for a private network or behind a reverse proxy that limits who gets in. Each permission is a separate switch, off by default, and MouseSearch asks you to confirm before turning one on:
+
+- **Guest searches per hour** (default 30), shared by all guests together. Guests don't get search suggestions as they type, since each would be a MyAnonaMouse request.
+- **Show guests which books are already downloaded**, and the torrent client's status. Off by default, so guests don't see what you've downloaded.
+- **Let guests request books**, with **guest requests per hour** (default 10). Guest requests wait in **Book requests** under the name `guest`, like anyone else's. The request form asks guests for their name in the note. Guests aren't told when a request is approved, and can't cancel requests or report problems.
+- **Let guests download**, **freeleech books only** (recommended) or any book, with **guest downloads per hour** (default 5). Guest downloads go to the default category for the book's type, and guests never spend personal freeleech wedges. With freeleech only, other books offer a request (if guest requests are on) or **Sign in**.
+
+Every limit is shared by all guests together, `0` means no limit, and the counts reset when MouseSearch restarts.
+
+### Book requests
+
+Users who can't download a torrent directly see **Request** instead of **Download**. Requests (with an optional note) appear under **Book requests** for administrators, with a badge for pending ones, and can be filtered by type (audiobooks, e-books, …). Click a request's title to open the book's details. Pick the torrent-client category to download it to (it starts at the default for that type of book), then **Approve** opens the usual Confirm Download dialog for the requested book (destination, path template and relative path, and the freeleech wedge button); confirming it approves the request and sends the torrent to the client. **Approve with wedge** opens the same dialog with a freeleech wedge already chosen. To get new requests on your phone (ntfy, Gotify or any webhook), see [Auto-Task Webhook Templates](#auto-task-webhook-templates): requests send the `book_request` event. Requesters are notified live when their request is approved or declined, and **My requests** shows the download's progress. Downloads record who requested and approved them in `database.json`.
+
+### Reporting a problem with a book
+
+**Account health (administrators):** the MyAnonaMouse panel on the main page shows your account at a glance. It shows how many torrents are seeding, downloading or not seeding, satisfied or not, with their sizes, and your unsatisfied torrents against your limit. A collapsible list shows each unsatisfied torrent with MyAnonaMouse's own seeding time, the date to seed it by, who MouseSearch downloaded it for, and whether your torrent client is seeding, has paused it or no longer has it. Warnings appear for unsatisfied torrents that aren't seeding (hit & run risk) or unfinished downloads holding an unsatisfied slot, and can be dismissed one at a time. Torrents MyAnonaMouse deleted that are still in your torrent client (its tracker says they're no longer registered) are listed apart, with buttons to remove each from the client, with or without deleting its files, and a link to acknowledge them on MyAnonaMouse. With rTorrent, MouseSearch has rTorrent delete the files itself (rTorrent's own `execute` command runs `rm` on the files the torrent lists, then removes the folders they leave empty), so this needs an rTorrent that's allowed to run commands; if it isn't, nothing is removed and the panel says so. Warnings also appear when you're close to the unsatisfied limit, for tracker messages about any torrent in your client, for tracker errors and if MAM can't connect to your client. It also lists the clients MAM sees, and your recent wedges and gifts, marking wedges MouseSearch spent and who the download was for. MouseSearch checks when you open the panel, at most every 5 minutes (the refresh button: once a minute).
+
+**Books that aren't on MyAnonaMouse yet.** Signed-in people can ask for a book MAM doesn't have: **Ask for a book that isn't on MyAnonaMouse** in the requests panel, or **Not on MyAnonaMouse? Ask for it** when a search finds nothing. They find the book on Hardcover (or type the title and author) and choose audiobook, e-book or either. MouseSearch looks for it on MAM right away and then every few hours. When a torrent with the same title (ignoring subtitles) and one of the authors shows up, the request turns into an ordinary request for that torrent, preferring the chosen format, freeleech, then the best-seeded copy. You and the requester are told, and you approve it as usual. Until then you can **Check MyAnonaMouse now**, **Search** for it yourself, **Close** it (for example, if you got it elsewhere) or **Decline** it. These count toward the person's request limit.
+
+If a downloaded book is wrong (the wrong edition, missing chapters, poor audio), anyone who can request books can say so: **Report a problem** in the book's details, or on an approved request under **My requests**. Reports appear in the administrator's **Book requests** list with a red flag. **Mark resolved** closes one, with an optional reply that the reporter sees. Reports also send the `book_problem` webhook event.
+
+### Passkeys
+
+Anyone can add a passkey from **Sign-in & security** in the account menu, then sign in with their fingerprint, face or device PIN. The sign-in page also offers saved passkeys straight from the username field. Passkeys are on by default once sign-in is on (**Settings → Users → Allow passkeys**).
+
+Browsers only allow passkeys over **HTTPS** (or on `localhost`), and a passkey belongs to the address it was created on. If people reach MouseSearch at more than one address, set **MouseSearch address** in **Settings → Users** (`AUTH_PUBLIC_URL`, e.g. `https://books.example.com`) and always use that one.
+
+### Sign in with Google, Apple, Microsoft, Facebook, GitHub, …
+
+Under **Settings → Users → Sign-in providers**, add as many providers as you like. Each one shows the **redirect URI** to register with the provider.
+
+| Type | What you need |
+| --- | --- |
+| Google | An OAuth client ID ("Web application") from Google Cloud Console → APIs & Services → Credentials |
+| Microsoft | An app registration in Microsoft Entra ID with a Web redirect URI and a client secret; pick the tenant (`common` for any account) |
+| Apple | An Apple Developer account: a Services ID (the client ID), a Sign in with Apple key (`.p8`), its Key ID and your Team ID. MouseSearch signs Apple's short-lived client secret with that key for you. Apple only redirects to HTTPS addresses on a real domain. |
+| Facebook | An app at developers.facebook.com with Facebook Login and the redirect URI under *Valid OAuth Redirect URIs* |
+| GitHub | An OAuth App under Settings → Developer settings |
+| OpenID Connect | Any provider with OpenID Connect discovery (Authentik, Keycloak, Authelia, GitLab, Zitadel, …): its issuer URL, client ID and secret |
+| OAuth 2 | Anything else: authorization, token and user-info URLs, and which user-info fields hold the id, email and name |
+
+People link a provider to their account from **Sign-in & security**, after which it signs them in. By default nobody gets a new account just by signing in with Google: an administrator can turn on **Create accounts for new people automatically** per provider, and it then only applies to *verified* email addresses on that provider's allowlist (exact addresses, `@yourdomain.com`, or `*` for anyone). New accounts are users with the default download setting.
+
+OpenID Connect ID tokens are verified (signature, issuer, audience, expiry and nonce) and PKCE is used wherever the provider supports it. A sign-in can only finish in the browser that started it.
+
+### Sign-in links
+
+**Invitations:** **Invite someone** under Settings → Users makes a link that lets people create their own account: they choose a username and password, or join with one of your sign-in providers (even one without automatic accounts). You choose what their account can do, how long the link works (a day, a week or a month) and how many people can use it (up to 25). Invitations only ever create user accounts, never administrators. The link is shown once. The list under the button shows who joined, and **Withdraw** stops a link from working.
+
+In the user editor, **Create sign-in link** makes a link that signs that person in once, within 3 days. Use it to onboard someone without a password (they then add a passkey or link Google from **Sign-in & security**) or to let someone back in who lost their password. Users can be created without a password for this.
+
+Nobody can remove their last way to sign in.
+
+### Hardcover accounts
+
+Everyone can link their own Hardcover account from the account menu (**Hardcover account**) with their API token from [hardcover.app/account/api](https://hardcover.app/account/api). Their reading statuses then show on search results, and status changes go to their own library.
+
+Administrators can also link, replace or unlink anyone's Hardcover token from the user editor in **Settings → Users**; tokens are checked with Hardcover before they're saved and are never shown again.
+
+Without a link, administrators keep using the token from **Settings → Hardcover**, as before. Other accounts still get book information from that token, but its owner's reading statuses are hidden from them. Enrichment results for a search only go to the person who searched.
+
+### Reverse proxy sign-in (Authelia, Authentik, oauth2-proxy, …)
+
+If a reverse proxy already signs people in, MouseSearch can trust the username header it sends. In **Settings → Users → Reverse proxy sign-in**, turn it on, set the header (default `Remote-User`) and list the proxy's address under **Trusted proxy addresses** (an IP or CIDR range, e.g. `172.18.0.0/16` for a Docker network). Headers from any other address are ignored, so nobody can sign in by sending the header themselves.
+
+A proxy username signs into the MouseSearch account with the same name, or one you've linked to it in the user editor. Optionally, accounts can be created automatically on first sign-in with the default download setting. The proxy only says *who* someone is; their role and download setting still come from MouseSearch. Password sign-in keeps working alongside it.
+
+### Torrent-client webhooks
+
+With sign-in on, calls to `/organize` (for example a torrent client's "run on completion" command) need the token shown under **Settings → Users → Webhooks**:
+
+```
+curl -X POST "http://mousesearch:5000/organize/%I?token=<token>"
+```
+
+The token can also be sent as an `X-MouseSearch-Token` header.
+
+### Locked out?
+
+Run these where MouseSearch's data lives (in Docker, `docker exec -it mousesearch python -m accounts …`):
+
+```bash
+python -m accounts list                     # list accounts
+python -m accounts reset-password admin     # set a new password (also re-enables the account)
+python -m accounts create-admin newadmin    # add another administrator
+python -m accounts disable-auth             # turn sign-in off, then restart MouseSearch
+```
+
+### Security notes
+
+- Passwords are hashed with scrypt; sign-in sessions are stored server-side and can be signed out per user. Changing a password or disabling an account signs it out everywhere.
+- Repeated failed sign-ins are throttled per address and per username.
+- The session cookie is `HttpOnly` and `SameSite=Lax` (and `Secure` over HTTPS), and state-changing requests must come from MouseSearch's own address. Behind a proxy that rewrites the `Host` header, forward `X-Forwarded-Host` or list your address under **Extra trusted addresses** (`AUTH_TRUSTED_ORIGINS`).
+- Accounts, passkeys and linked sign-ins live in `DATA_PATH/users.db`; sign-in provider settings (including their client secrets) are in `config.json`.
+
+Sign-in settings can also be set as environment variables (values saved from the UI take precedence): `AUTH_ENABLED`, `AUTH_PUBLIC_URL`, `AUTH_PASSKEYS_ENABLED` (default `true`), `AUTH_GUEST_ENABLED` (default `false`), `AUTH_GUEST_SEARCHES_PER_HOUR` (default `30`, `0` for no limit), `AUTH_GUEST_SHOW_STATUS` (default `false`), `AUTH_GUEST_ALLOW_REQUESTS` (default `false`), `AUTH_GUEST_REQUESTS_PER_HOUR` (default `10`), `AUTH_GUEST_DOWNLOAD_POLICY` (blank for none, `freeleech` or `unrestricted`; default blank), `AUTH_GUEST_DOWNLOADS_PER_HOUR` (default `5`), `AUTH_USER_LIMITS` (JSON such as `{"days": 7, "requests": 5, "downloads": 3, "gigabytes": 20}`; default none), `AUTH_SESSION_DAYS` (default `30`), `AUTH_DEFAULT_DOWNLOAD_POLICY` (`unrestricted`, `freeleech` or `approval`; default `approval`), `AUTH_PROXY_ENABLED`, `AUTH_PROXY_HEADER`, `AUTH_PROXY_TRUSTED_NETWORKS`, `AUTH_PROXY_AUTO_CREATE`, `AUTH_PROXY_LOGOUT_URL`, `AUTH_TRUSTED_ORIGINS`.
 
 ---
 

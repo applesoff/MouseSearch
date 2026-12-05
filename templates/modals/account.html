@@ -1,0 +1,387 @@
+{# Signed-in account: change password, book requests. Included only while sign-in is on. #}
+<div class="modal fade" id="accountPasswordModal" tabindex="-1" aria-labelledby="accountPasswordModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" id="account-password-form" novalidate>
+      <div class="modal-header">
+        <h5 class="modal-title" id="accountPasswordModalLabel">{{ 'Change password' if CURRENT_ACCOUNT.has_password else 'Set a password' }}</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <input type="text" class="d-none" autocomplete="username" value="{{ CURRENT_ACCOUNT.username }}" aria-hidden="true" tabindex="-1">
+        {% if CURRENT_ACCOUNT.has_password %}
+        <div class="form-floating mb-2">
+          <input type="password" class="form-control" id="account-current-password" placeholder="Current password"
+            autocomplete="current-password">
+          <label for="account-current-password">Current password</label>
+        </div>
+        {% endif %}
+        <div class="form-floating mb-2">
+          <input type="password" class="form-control" id="account-new-password" placeholder="New password"
+            autocomplete="new-password" required>
+          <label for="account-new-password">New password (at least 8 characters)</label>
+        </div>
+        <div class="form-floating">
+          <input type="password" class="form-control" id="account-new-password-confirm" placeholder="Confirm"
+            autocomplete="new-password" required>
+          <label for="account-new-password-confirm">Confirm new password</label>
+        </div>
+        <div class="form-text mt-2">Your other devices will be signed out.</div>
+        <div class="alert alert-danger small mt-3 mb-0 d-none" id="account-password-error" role="alert"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="submit" class="btn btn-primary">{{ 'Change password' if CURRENT_ACCOUNT.has_password else 'Set password' }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal fade" id="accountProfileModal" tabindex="-1" aria-labelledby="accountProfileModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="accountProfileModalLabel"><i class="bi bi-person-gear me-2"></i>Profile &amp; preferences</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="d-flex align-items-center gap-3 mb-4">
+          <div class="profile-avatar-preview flex-shrink-0" id="profile-avatar-preview" aria-hidden="true"></div>
+          <div class="d-flex flex-column gap-2">
+            <div class="d-flex gap-2 flex-wrap">
+              <label class="btn btn-sm btn-outline-primary mb-0" for="profile-avatar-input" id="profile-avatar-choose">
+                <i class="bi bi-image me-1"></i>Choose picture
+              </label>
+              <input type="file" class="d-none" id="profile-avatar-input" accept="image/png,image/jpeg,image/webp,image/heic,image/*">
+              <button type="button" class="btn btn-sm btn-outline-secondary d-none" id="profile-avatar-remove">Remove</button>
+            </div>
+            <div class="small text-body-secondary">Shown on your account menu. It's cropped to a square.</div>
+          </div>
+        </div>
+
+        <form id="profile-name-form" class="mb-4" novalidate>
+          <label class="form-label small text-body-secondary mb-1" for="profile-display-name">Display name</label>
+          <div class="input-group">
+            <input type="text" class="form-control" id="profile-display-name" maxlength="120"
+              placeholder="{{ CURRENT_ACCOUNT.username }}" value="{{ CURRENT_ACCOUNT.display_name }}">
+            <button type="submit" class="btn btn-outline-primary">Save</button>
+          </div>
+          <div class="form-text">You sign in as <strong>{{ CURRENT_ACCOUNT.username }}</strong>; this is the name shown in MouseSearch.</div>
+        </form>
+
+        <h6 class="text-uppercase section-title mb-2">Appearance</h6>
+        <div class="mb-3">
+          <div class="small text-body-secondary mb-1" id="profile-theme-label">Theme</div>
+          <div class="btn-group btn-group-sm w-100" role="group" aria-labelledby="profile-theme-label" id="profile-theme">
+            <input type="radio" class="btn-check" name="profile-theme" id="profile-theme-light" value="light" autocomplete="off">
+            <label class="btn btn-outline-secondary" for="profile-theme-light"><i class="bi bi-sun me-1"></i>Light</label>
+            <input type="radio" class="btn-check" name="profile-theme" id="profile-theme-dark" value="dark" autocomplete="off">
+            <label class="btn btn-outline-secondary" for="profile-theme-dark"><i class="bi bi-moon-stars me-1"></i>Dark</label>
+            <input type="radio" class="btn-check" name="profile-theme" id="profile-theme-auto" value="auto" autocomplete="off">
+            <label class="btn btn-outline-secondary" for="profile-theme-auto"><i class="bi bi-circle-half me-1"></i>Auto</label>
+          </div>
+        </div>
+        <div class="form-check form-switch mb-4">
+          <input class="form-check-input" type="checkbox" role="switch" id="profile-haptics" {% if HAPTICS_ENABLED is not false %}checked{% endif %}>
+          <label class="form-check-label" for="profile-haptics">Haptics (vibrate on taps, on phones that support it)</label>
+        </div>
+
+        <h6 class="text-uppercase section-title mb-2">Notifications</h6>
+        <form id="profile-notify-form" class="mb-4" novalidate>
+          <p class="small text-body-secondary mb-2">
+            Get notified on your phone even when MouseSearch isn't open: with
+            <a href="https://ntfy.sh" target="_blank" rel="noopener noreferrer">ntfy</a>, Gotify, or any webhook.
+          </p>
+          <div class="row g-2 mb-2">
+            <div class="col-sm-4">
+              <div class="form-floating">
+                <select class="form-select" id="profile-notify-service">
+                  <option value="ntfy">ntfy</option>
+                  <option value="gotify">Gotify</option>
+                  <option value="webhook">Webhook (JSON)</option>
+                </select>
+                <label for="profile-notify-service">Service</label>
+              </div>
+            </div>
+            <div class="col-sm-8">
+              <div class="form-floating">
+                <input type="url" class="form-control" id="profile-notify-url" placeholder="https://ntfy.sh/your-topic"
+                  autocomplete="off" spellcheck="false">
+                <label for="profile-notify-url" id="profile-notify-url-label">Topic address</label>
+              </div>
+            </div>
+          </div>
+          <div class="form-floating mb-1">
+            <input type="password" class="form-control" id="profile-notify-token" placeholder="Token" autocomplete="off">
+            <label for="profile-notify-token" id="profile-notify-token-label">Access token (optional)</label>
+          </div>
+          <div class="form-text mb-2" id="profile-notify-hint"></div>
+          <div class="mb-2" id="profile-notify-events">
+            <div class="form-check"><input class="form-check-input" type="checkbox" value="requests" id="profile-notify-requests">
+              <label class="form-check-label small" for="profile-notify-requests">Decisions on my requests and problem reports</label></div>
+            <div class="form-check"><input class="form-check-input" type="checkbox" value="downloads" id="profile-notify-downloads">
+              <label class="form-check-label small" for="profile-notify-downloads">My downloads finishing</label></div>
+            <div class="form-check"><input class="form-check-input" type="checkbox" value="watches" id="profile-notify-watches">
+              <label class="form-check-label small" for="profile-notify-watches">My watches finding books</label></div>
+            {% if IS_ADMIN %}<div class="form-check"><input class="form-check-input" type="checkbox" value="new_requests" id="profile-notify-new-requests">
+              <label class="form-check-label small" for="profile-notify-new-requests">New requests and problem reports waiting for me</label></div>
+            <div class="form-check"><input class="form-check-input" type="checkbox" value="account_health" id="profile-notify-account-health">
+              <label class="form-check-label small" for="profile-notify-account-health">The MyAnonaMouse account needing attention
+                <span class="text-body-secondary">(hit &amp; run risks, unsatisfied limit, ratio)</span></label></div>{% endif %}
+          </div>
+          <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-sm btn-outline-primary">Save</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="profile-notify-test">Send a test</button>
+          </div>
+        </form>
+
+        {% if KINDLE_ENABLED %}
+        <h6 class="text-uppercase section-title mb-2">Send to Kindle</h6>
+        <form id="profile-kindle-form" class="mb-4" novalidate>
+          <div class="input-group">
+            <input type="email" class="form-control" id="profile-kindle-email" placeholder="yourname@kindle.com"
+              value="{{ CURRENT_ACCOUNT.kindle_email }}" autocomplete="off" spellcheck="false">
+            <button type="submit" class="btn btn-outline-primary">Save</button>
+          </div>
+          <div class="form-text">
+            Your Send to Kindle address, from Amazon's <em>Manage Your Content and Devices → Preferences → Personal
+            Document Settings</em>.{% if KINDLE_SENDER %} Add <strong>{{ KINDLE_SENDER }}</strong> to the approved sender
+            list there.{% endif %}{% if IS_ADMIN %} Leave blank to use the address in Settings.{% endif %}
+          </div>
+          <div class="form-check form-switch mt-2">
+            <input class="form-check-input" type="checkbox" role="switch" id="profile-kindle-auto"
+              {% if CURRENT_ACCOUNT.kindle_auto_send %}checked{% endif %}>
+            <label class="form-check-label" for="profile-kindle-auto">
+              Send e-books I download or request to my Kindle when they finish
+            </label>
+          </div>
+        </form>
+        {% endif %}
+
+        <h6 class="text-uppercase section-title mb-2">Search &amp; results</h6>
+        <p class="small text-body-secondary mb-2">
+          Your sort order, the details shown on result cards and your default search filters are saved to your
+          profile as you change them, so they follow you to any device.
+        </p>
+        {% if IS_ADMIN %}
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="profile-make-default">
+          <i class="bi bi-people me-1"></i>Make my choices the default for everyone
+        </button>
+        <div class="form-text">For new users, guests and anyone who hasn't chosen their own.</div>
+        {% endif %}
+        <div class="alert alert-danger small mt-3 mb-0 d-none" id="profile-error" role="alert"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="accountSecurityModal" tabindex="-1" aria-labelledby="accountSecurityModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="accountSecurityModalLabel"><i class="bi bi-shield-lock me-2"></i>Sign-in &amp; security</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <h6 class="text-uppercase section-title mb-2">Password</h6>
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <span class="small" id="security-password-status">…</span>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal"
+            data-bs-target="#accountPasswordModal" id="security-password-button">Change</button>
+        </div>
+
+        <div id="security-passkeys-section">
+          <h6 class="text-uppercase section-title mb-2">Passkeys</h6>
+          <p class="small text-body-secondary mb-2">
+            Sign in with your fingerprint, face or device PIN instead of a password.
+          </p>
+          <ul class="list-group list-group-flush mb-2" id="security-passkey-list"></ul>
+          <div class="input-group input-group-sm mb-1">
+            <input type="text" class="form-control" id="security-passkey-name" placeholder="Name (e.g. My phone)" maxlength="80">
+            <button type="button" class="btn btn-primary" id="security-passkey-add">
+              <i class="bi bi-fingerprint me-1"></i>Add a passkey
+            </button>
+          </div>
+          <div class="small text-body-secondary mb-4" id="security-passkey-note"></div>
+        </div>
+
+        <div id="security-providers-section" class="d-none">
+          <h6 class="text-uppercase section-title mb-2">Linked accounts</h6>
+          <ul class="list-group list-group-flush mb-4" id="security-provider-list"></ul>
+        </div>
+
+        <h6 class="text-uppercase section-title mb-2">Other devices</h6>
+        <div class="d-flex justify-content-between align-items-center">
+          <span class="small text-body-secondary">Sign out everywhere except this browser.</span>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="security-signout-others">Sign out others</button>
+        </div>
+        <div class="alert alert-danger small mt-3 mb-0 d-none" id="security-error" role="alert"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if HARDCOVER_ENRICHMENT_ENABLED %}
+<div class="modal fade" id="accountHardcoverModal" tabindex="-1" aria-labelledby="accountHardcoverModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="accountHardcoverModalLabel">
+          <img src="{{ url_for('static', filename='icons/hardcover.png') }}" alt="" class="settings-inline-logo me-2">Your Hardcover account
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p class="small" id="hardcover-link-status">Checking…</p>
+        <form id="hardcover-link-form" class="d-none" novalidate autocomplete="off">
+          <div class="form-floating mb-2">
+            <input type="password" class="form-control font-monospace" id="hardcover-link-token" placeholder="API token"
+              autocomplete="off" spellcheck="false">
+            <label for="hardcover-link-token">Your Hardcover API token</label>
+          </div>
+          <div class="form-text mb-3">
+            Find it at <a href="https://hardcover.app/account/api" target="_blank" rel="noopener noreferrer">hardcover.app/account/api</a>.
+            Only MouseSearch's server keeps it; it's used to show and change your own reading statuses.
+          </div>
+          <button type="submit" class="btn btn-primary">Link account</button>
+        </form>
+        <button type="button" class="btn btn-outline-danger btn-sm d-none" id="hardcover-unlink-button">Unlink</button>
+        <div class="alert alert-danger small mt-3 mb-0 d-none" id="hardcover-link-error" role="alert"></div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% if 'request' in CURRENT_ACCOUNT.capabilities %}
+<div class="modal fade" id="requestBookModal" tabindex="-1" aria-labelledby="requestBookModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" id="request-book-form" novalidate>
+      <div class="modal-header">
+        <h5 class="modal-title" id="requestBookModalLabel"><i class="bi bi-inbox me-2"></i>Request this book</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-1 fw-semibold" id="request-book-title"></p>
+        <p class="small text-body-secondary mb-3" id="request-book-author"></p>
+        <div class="alert alert-info small py-2" id="request-book-reason"></div>
+        <div class="form-floating">
+          <textarea class="form-control" id="request-book-note" placeholder="Note" style="height: 5rem" maxlength="1000"></textarea>
+          <label for="request-book-note" id="request-book-note-label">Note for the administrator (optional)</label>
+        </div>
+        <div class="alert alert-danger small mt-3 mb-0 d-none" id="request-book-error" role="alert"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="request-book-submit">Send request</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if not CURRENT_ACCOUNT.guest %}
+<div class="modal fade" id="wishModal" tabindex="-1" aria-labelledby="wishModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <form class="modal-content" id="wish-form" novalidate>
+      <div class="modal-header">
+        <h5 class="modal-title" id="wishModalLabel"><i class="bi bi-stars me-2"></i>Ask for a book that isn't here</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p class="small text-body-secondary">
+          MouseSearch keeps checking MyAnonaMouse for it and sends it for approval as soon as it's there.
+        </p>
+        <div id="wish-search-area">
+          <div class="input-group mb-2">
+            <input type="search" class="form-control" id="wish-query" placeholder="Title or author" aria-label="Find the book">
+            <button type="button" class="btn btn-outline-primary" id="wish-search-button"><i class="bi bi-search"></i><span class="visually-hidden">Search</span></button>
+          </div>
+          <div class="form-text mb-2" id="wish-search-hint">Find it on Hardcover, or enter it yourself below.</div>
+          <div class="list-group mb-3" id="wish-results"></div>
+        </div>
+        <div id="wish-chosen" class="d-none border rounded p-2 mb-3 d-flex gap-2 align-items-center"></div>
+        <button type="button" class="btn btn-link btn-sm p-0 mb-2" id="wish-manual-toggle">Enter the title and author myself</button>
+        <div id="wish-manual" class="d-none">
+          <div class="form-floating mb-2">
+            <input type="text" class="form-control" id="wish-title" placeholder="Title" maxlength="500">
+            <label for="wish-title">Title</label>
+          </div>
+          <div class="form-floating mb-2">
+            <input type="text" class="form-control" id="wish-author" placeholder="Author" maxlength="500">
+            <label for="wish-author">Author</label>
+          </div>
+        </div>
+        <div class="mb-2">
+          <div class="small fw-semibold mb-1">Format</div>
+          <div class="btn-group btn-group-sm w-100" role="group" aria-label="Format">
+            <input type="radio" class="btn-check" name="wish-format" id="wish-format-any" value="" checked>
+            <label class="btn btn-outline-secondary" for="wish-format-any">Either</label>
+            <input type="radio" class="btn-check" name="wish-format" id="wish-format-audio" value="13">
+            <label class="btn btn-outline-secondary" for="wish-format-audio"><i class="bi bi-headphones me-1"></i>Audiobook</label>
+            <input type="radio" class="btn-check" name="wish-format" id="wish-format-ebook" value="14">
+            <label class="btn btn-outline-secondary" for="wish-format-ebook"><i class="bi bi-book me-1"></i>E-book</label>
+          </div>
+        </div>
+        <div class="form-floating">
+          <textarea class="form-control" id="wish-note" placeholder="Note" style="height: 4.5rem" maxlength="1000"></textarea>
+          <label for="wish-note">Note for the administrator (optional)</label>
+        </div>
+        <div class="alert alert-danger small mt-3 mb-0 d-none" id="wish-error" role="alert"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="wish-submit">Ask for it</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<div class="offcanvas offcanvas-end roundTop roundBottom w-md-50" tabindex="-1" id="requestsOffcanvas"
+  aria-labelledby="requestsOffcanvasLabel">
+  <div class="offcanvas-header border-bottom">
+    <h5 class="offcanvas-title fw-bold" id="requestsOffcanvasLabel">
+      <i class="bi bi-inbox me-2 text-primary"></i>{{ 'Book requests' if IS_ADMIN else 'My requests' }}
+    </h5>
+    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+  </div>
+  <div class="offcanvas-body bg-body-tertiary">
+    {% if not CURRENT_ACCOUNT.guest %}
+    <button type="button" class="btn btn-sm btn-outline-primary w-100 mb-3" data-wish-open>
+      <i class="bi bi-stars me-1"></i>Ask for a book that isn't on MyAnonaMouse
+    </button>
+    {% endif %}
+    <ul class="nav nav-pills nav-fill small mb-3" id="requests-filter">
+      <li class="nav-item"><button type="button" class="nav-link active" data-status="pending">Pending</button></li>
+      <li class="nav-item"><button type="button" class="nav-link" data-status="">All</button></li>
+    </ul>
+    <div class="btn-group btn-group-sm w-100 mb-3 d-none" role="group" aria-label="Type of book" id="requests-type-filter"></div>
+    <div id="requests-list" class="bg-body rounded shadow-sm"></div>
+    <div id="requests-empty" class="text-center text-body-secondary small py-4 d-none"></div>
+  </div>
+</div>
+{% endif %}
+
+<div class="offcanvas offcanvas-end roundTop roundBottom w-md-50" tabindex="-1" id="downloadsOffcanvas"
+  aria-labelledby="downloadsOffcanvasLabel">
+  <div class="offcanvas-header border-bottom">
+    <h5 class="offcanvas-title fw-bold" id="downloadsOffcanvasLabel">
+      <i class="bi bi-clock-history me-2 text-primary"></i>{{ 'Download history' if IS_ADMIN else 'My downloads' }}
+    </h5>
+    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+  </div>
+  <div class="offcanvas-body bg-body-tertiary">
+    <div id="downloads-limits" class="d-none mb-3"></div>
+    {% if IS_ADMIN %}
+    <div class="form-floating mb-3">
+      <select class="form-select" id="downloads-person">
+        <option value="all">Everyone</option>
+        <option value="{{ CURRENT_ACCOUNT.id }}">Just me</option>
+      </select>
+      <label for="downloads-person">Whose downloads</label>
+    </div>
+    <div id="downloads-share" class="d-none mb-3"></div>
+    {% endif %}
+    <div id="downloads-list" class="bg-body rounded shadow-sm"></div>
+    <div id="downloads-empty" class="text-center text-body-secondary small py-4 d-none"></div>
+    <div class="text-center mt-3"><button type="button" class="btn btn-sm btn-outline-secondary d-none" id="downloads-more">Show older</button></div>
+  </div>
+</div>

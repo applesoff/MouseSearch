@@ -49,6 +49,12 @@
               <i class="bi bi-tablet me-1"></i>Kindle
             </button>
           </li>
+          <li class="nav-item" role="presentation">
+            <button class="nav-link" id="users-tab" data-bs-toggle="tab" data-bs-target="#users-pane"
+              type="button" role="tab" aria-controls="users-pane" aria-selected="false">
+              <i class="bi bi-people me-1"></i>Users
+            </button>
+          </li>
         </ul>
       </div>
 
@@ -56,6 +62,22 @@
 
         <div class="tab-pane fade show active" id="general-pane" role="tabpanel" aria-labelledby="general-tab"
           tabindex="0">
+          {# Buttons, not radios: they apply at once and aren't saved with the settings form. #}
+          <div id="appearance">
+            <h6 class="text-uppercase section-title mb-3">Appearance</h6>
+            <div class="card card-body border-secondary-subtle mb-4">
+              <div class="small text-body-secondary mb-2" id="settings-theme-label">Theme</div>
+              <div class="btn-group w-100" role="group" aria-labelledby="settings-theme-label">
+                <button type="button" class="btn btn-outline-secondary" data-theme-choice="light" aria-pressed="false">
+                  <i class="bi bi-sun me-1"></i>Light</button>
+                <button type="button" class="btn btn-outline-secondary" data-theme-choice="dark" aria-pressed="false">
+                  <i class="bi bi-moon-stars me-1"></i>Dark</button>
+                <button type="button" class="btn btn-outline-secondary" data-theme-choice="auto" aria-pressed="false">
+                  <i class="bi bi-circle-half me-1"></i>Auto</button>
+              </div>
+            </div>
+          </div>
+
           <div id="torrent-client">
             <h6 class="text-uppercase section-title mb-3">Torrent Client</h6>
             <div class="card card-body border-secondary-subtle mb-3">
@@ -292,6 +314,8 @@
             </div>
           </div>
 
+          {# With sign-in on, haptics is each person's choice (Profile & preferences). #}
+          {% if not AUTH_ENABLED %}
           <hr class="settings-divider my-4">
           <h6 class="text-uppercase section-title mb-3 mt-4">Interface</h6>
           <div class="card mb-3 border-secondary-subtle">
@@ -307,6 +331,7 @@
               </div>
             </div>
           </div>
+          {% endif %}
         </div>
 
         <div class="tab-pane fade" id="organize-pane" role="tabpanel" aria-labelledby="organize-tab" tabindex="0">
@@ -405,6 +430,25 @@
                   filesystem. Editing one location affects both.</p>
                 <p class="mb-0"><strong>Copy:</strong> Works across filesystems, allows independent file editing, but
                   uses more disk space.</p>
+              </div>
+            </div>
+
+            <div class="card mb-3 border-secondary-subtle">
+              <div
+                class="card-header border-bottom-0 bg-transparent d-flex justify-content-between align-items-center py-2 cursor-pointer noselect"
+                onclick="toggleCardSwitch('AUTO_ORGANIZE_SAVE_COVER')">
+                <span class="d-flex small fw-bold">
+                  <i class="bi bi-image me-2"></i> Save Cover Image
+                </span>
+                <div class="form-check form-switch m-0">
+                  <input class="form-check-input" type="checkbox" id="AUTO_ORGANIZE_SAVE_COVER"
+                    name="AUTO_ORGANIZE_SAVE_COVER" {% if AUTO_ORGANIZE_SAVE_COVER %}checked{% endif %}
+                    onclick="event.stopPropagation()">
+                </div>
+              </div>
+              <div class="card-body border-top pt-2 pb-2 small text-body-secondary">
+                <p class="mb-0">Saves the book's MyAnonaMouse cover as <code>cover.jpg</code> (or <code>.png</code>/<code>.webp</code>)
+                  in each organized book's folder, for apps like Audiobookshelf. An existing cover file is never replaced.</p>
               </div>
             </div>
 
@@ -663,6 +707,22 @@
                       Only wedges you already own are used, and only by watches set to allow them. Wedges are never
                       bought.
                     </div>
+                  </div>
+                </div>
+                <div class="border rounded p-2 bg-body mt-2">
+                  <div class="d-flex justify-content-between align-items-center cursor-pointer noselect"
+                    onclick="toggleCardSwitch('WATCHES_ALLOW_USERS')">
+                    <span class="small fw-semibold">Let users create their own watches</span>
+                    <div class="form-check form-switch m-0">
+                      <input class="form-check-input" type="checkbox" id="WATCHES_ALLOW_USERS"
+                        name="WATCHES_ALLOW_USERS" {% if WATCHES_ALLOW_USERS %}checked{% endif %}
+                        onclick="event.stopPropagation()">
+                    </div>
+                  </div>
+                  <div class="form-text small">
+                    With sign-in on: up to 10 each. Freeleech books they may download are downloaded (to their own
+                    locations, within the limits above); anything else becomes a request for you to approve. Their
+                    watches never spend wedges or ratio, and skip books hidden by their content limits.
                   </div>
                 </div>
               </div>
@@ -1036,6 +1096,352 @@
             <label for="AUTO_BUY_UPLOAD_CHECK_INTERVAL_HOURS" class="small">Check Interval (hours)</label>
           </div>
 
+        </div>
+
+        {# Users & sign-in. These controls save through their own JSON API (accounts.js), so
+           none of them has a name and none is sent with the settings form. #}
+        <div class="tab-pane fade" id="users-pane" role="tabpanel" aria-labelledby="users-tab" tabindex="0">
+          <h6 class="text-uppercase section-title mb-3">Sign-in</h6>
+          <div class="card card-body border-secondary-subtle mb-3">
+            <div class="form-check form-switch mb-2">
+              <input class="form-check-input" type="checkbox" role="switch" id="auth-enabled-switch">
+              <label class="form-check-label fw-semibold" for="auth-enabled-switch">Require sign-in</label>
+            </div>
+            <p class="small text-body-secondary mb-3" id="auth-status-line">
+              Off: anyone who can reach MouseSearch can use it, including all settings.
+            </p>
+
+            <div id="auth-enable-fields" class="d-none border rounded p-3 mb-3 bg-body">
+              <p class="small mb-2">
+                Choose the administrator account you'll sign in with. If it doesn't exist yet it will be created.
+              </p>
+              <div class="form-floating mb-2">
+                <input type="text" class="form-control" id="auth-admin-username" placeholder="Username"
+                  autocomplete="username" autocapitalize="none" spellcheck="false">
+                <label for="auth-admin-username">Administrator username</label>
+              </div>
+              <div class="form-floating">
+                <input type="password" class="form-control" id="auth-admin-password" placeholder="Password"
+                  autocomplete="new-password">
+                <label for="auth-admin-password">Password (at least 8 characters)</label>
+              </div>
+            </div>
+
+            <div class="row g-2">
+              <div class="col-sm-6">
+                <div class="form-floating">
+                  <input type="number" class="form-control" id="auth-session-days" min="1" max="400" placeholder="Days">
+                  <label for="auth-session-days">Stay signed in for (days)</label>
+                </div>
+              </div>
+              <div class="col-sm-6">
+                <div class="form-floating">
+                  <select class="form-select" id="auth-default-policy"></select>
+                  <label for="auth-default-policy">New users can</label>
+                </div>
+              </div>
+            </div>
+            <div class="form-check form-switch mt-3">
+              <input class="form-check-input" type="checkbox" role="switch" id="auth-passkeys-enabled">
+              <label class="form-check-label" for="auth-passkeys-enabled">Allow passkeys</label>
+            </div>
+            <div class="form-floating mt-2">
+              <input type="url" class="form-control" id="auth-public-url" placeholder="https://books.example.com">
+              <label for="auth-public-url">MouseSearch address (optional)</label>
+            </div>
+            <div class="form-text" id="auth-public-url-hint">
+              Passkeys and sign-in providers need one fixed address. Leave blank to use the address in your browser.
+            </div>
+          </div>
+
+          <div class="accordion mb-3" id="authSettingsAccordion">
+            <div class="accordion-item">
+              <h2 class="accordion-header">
+                <button class="accordion-button collapsed fw-semibold" type="button" data-bs-toggle="collapse"
+                  data-bs-target="#authGuestCollapse" aria-expanded="false" aria-controls="authGuestCollapse">
+                  <i class="bi bi-person-walking me-2 text-primary"></i>Guest access
+                </button>
+              </h2>
+              <div id="authGuestCollapse" class="accordion-collapse collapse">
+                <div class="accordion-body">
+                  <div class="d-flex flex-column" id="auth-guest-card">
+                    <div class="form-check form-switch mb-2">
+                      <input class="form-check-input" type="checkbox" role="switch" id="auth-guest-enabled">
+                      <label class="form-check-label fw-semibold" for="auth-guest-enabled">Let people browse without signing in</label>
+                    </div>
+                    <p class="small text-body-secondary mb-2" id="auth-guest-status-line">
+                      Guests can search and read book details. They can't download, request or see any settings.
+                    </p>
+                    <div class="alert alert-warning small mb-3 d-none" id="auth-guest-warning" role="alert">
+                      <i class="bi bi-exclamation-triangle me-1"></i>
+                      <strong>Anyone who can reach MouseSearch</strong> can now search MyAnonaMouse through your account.
+                      Only use this on a private network, or behind a reverse proxy that limits who gets in.
+                      MyAnonaMouse holds you responsible for how your account is used.
+                    </div>
+                    <div class="row g-2 align-items-center" id="auth-guest-limits">
+                      <div class="col-sm-6">
+                        <div class="form-floating">
+                          <input type="number" class="form-control" id="auth-guest-searches" min="0" max="1000" placeholder="Searches">
+                          <label for="auth-guest-searches">Guest searches per hour</label>
+                        </div>
+                      </div>
+                      <div class="col-sm-6 small text-body-secondary">
+                        Shared by all guests together. 0 means no limit.
+                      </div>
+                      <div class="col-12">
+                        <div class="form-check mt-1">
+                          <input class="form-check-input" type="checkbox" id="auth-guest-show-status">
+                          <label class="form-check-label" for="auth-guest-show-status">
+                            Show guests which books are already downloaded, and the torrent client's status
+                          </label>
+                        </div>
+                      </div>
+
+                      <div class="col-12 border-top pt-2 mt-2">
+                        <div class="form-check form-switch">
+                          <input class="form-check-input" type="checkbox" role="switch" id="auth-guest-allow-requests">
+                          <label class="form-check-label fw-semibold" for="auth-guest-allow-requests">Let guests request books</label>
+                        </div>
+                        <div class="form-text mt-0 mb-1">
+                          Requests wait in your <em>Book requests</em> list for you to approve. Guests aren't told the outcome.
+                        </div>
+                      </div>
+                      <div class="col-sm-6">
+                        <div class="form-floating">
+                          <input type="number" class="form-control" id="auth-guest-requests" min="0" max="1000" placeholder="Requests">
+                          <label for="auth-guest-requests">Guest requests per hour</label>
+                        </div>
+                      </div>
+                      <div class="col-sm-6 small text-body-secondary">Shared by all guests together. 0 means no limit.</div>
+
+                      <div class="col-12 border-top pt-2 mt-2">
+                        <div class="form-check form-switch">
+                          <input class="form-check-input" type="checkbox" role="switch" id="auth-guest-allow-downloads">
+                          <label class="form-check-label fw-semibold" for="auth-guest-allow-downloads">Let guests download</label>
+                        </div>
+                        <div class="form-check ms-4">
+                          <input class="form-check-input" type="checkbox" id="auth-guest-freeleech-only">
+                          <label class="form-check-label" for="auth-guest-freeleech-only">Freeleech books only (recommended)</label>
+                        </div>
+                        <div class="form-text mt-0 mb-1">
+                          Downloads go straight to your torrent client, in the default category for the book's type.
+                          Guests never spend your personal freeleech wedges.
+                        </div>
+                        <div class="alert alert-danger small mb-1 mt-2 d-none" id="auth-guest-download-warning" role="alert">
+                          <i class="bi bi-exclamation-octagon me-1"></i>
+                          <strong>Anyone who can reach MouseSearch</strong> can now add torrents to your torrent client
+                          <span id="auth-guest-download-ratio">and use up your MyAnonaMouse upload credit</span>.
+                        </div>
+                      </div>
+                      <div class="col-sm-6">
+                        <div class="form-floating">
+                          <input type="number" class="form-control" id="auth-guest-downloads" min="0" max="1000" placeholder="Downloads">
+                          <label for="auth-guest-downloads">Guest downloads per hour</label>
+                        </div>
+                      </div>
+                      <div class="col-sm-6 small text-body-secondary">Shared by all guests together. 0 means no limit.</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="accordion-item">
+              <h2 class="accordion-header">
+                <button class="accordion-button collapsed fw-semibold" type="button" data-bs-toggle="collapse"
+                  data-bs-target="#authLimitsCollapse" aria-expanded="false" aria-controls="authLimitsCollapse">
+                  <i class="bi bi-speedometer2 me-2 text-primary"></i>Limits for users
+                </button>
+              </h2>
+              <div id="authLimitsCollapse" class="accordion-collapse collapse">
+                <div class="accordion-body">
+                  <p class="small text-body-secondary mb-2">
+                    How much each user can request and download in a rolling period. Leave a box blank for no limit.
+                    Administrators have no limits, and you can give someone their own in their account.
+                    Requests you approve don't count toward downloads; a user over their download limit can request instead.
+                  </p>
+                  <div class="row g-2">
+                    <div class="col-sm-6">
+                      <div class="form-floating">
+                        <select class="form-select" id="auth-user-limits-days">
+                          <option value="1">Each day</option>
+                          <option value="7">Each week</option>
+                          <option value="30">Each month</option>
+                        </select>
+                        <label for="auth-user-limits-days">Period (rolling)</label>
+                      </div>
+                    </div>
+                    <div class="col-sm-6">
+                      <div class="form-floating">
+                        <input type="number" class="form-control" id="auth-user-limits-requests" min="0" step="1" placeholder="No limit">
+                        <label for="auth-user-limits-requests">Requests</label>
+                      </div>
+                    </div>
+                    <div class="col-sm-6">
+                      <div class="form-floating">
+                        <input type="number" class="form-control" id="auth-user-limits-downloads" min="0" step="1" placeholder="No limit">
+                        <label for="auth-user-limits-downloads">Downloads</label>
+                      </div>
+                    </div>
+                    <div class="col-sm-6">
+                      <div class="form-floating">
+                        <input type="number" class="form-control" id="auth-user-limits-gigabytes" min="0" step="0.1" placeholder="No limit">
+                        <label for="auth-user-limits-gigabytes">Gigabytes downloaded</label>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="accordion-item">
+              <h2 class="accordion-header">
+                <button class="accordion-button collapsed fw-semibold" type="button" data-bs-toggle="collapse"
+                  data-bs-target="#authProvidersCollapse" aria-expanded="false" aria-controls="authProvidersCollapse">
+                  <i class="bi bi-key me-2 text-primary"></i>Sign-in providers
+                </button>
+              </h2>
+              <div id="authProvidersCollapse" class="accordion-collapse collapse">
+                <div class="accordion-body">
+                  <div class="d-flex flex-column">
+                    <p class="small text-body-secondary mb-2">
+                      Let people sign in with Google, Apple, Microsoft, Facebook, GitHub, or any OpenID Connect or OAuth 2
+                      service (Authentik, Keycloak, Authelia, …). People link these from <em>Sign-in &amp; security</em> in their
+                      account menu.
+                    </p>
+                    <ul class="list-group list-group-flush mb-2" id="oauth-provider-list"></ul>
+                    <button type="button" class="btn btn-outline-primary btn-sm align-self-start" id="oauth-provider-add">
+                      <i class="bi bi-plus-lg me-1"></i>Add sign-in provider
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="accordion-item">
+              <h2 class="accordion-header">
+                <button class="accordion-button collapsed fw-semibold" type="button" data-bs-toggle="collapse"
+                  data-bs-target="#authUsersCollapse" aria-expanded="false" aria-controls="authUsersCollapse">
+                  <i class="bi bi-people me-2 text-primary"></i>Users
+                </button>
+              </h2>
+              <div id="authUsersCollapse" class="accordion-collapse collapse">
+                <div class="accordion-body">
+                  <div class="d-flex flex-column">
+                    <div id="users-empty" class="small text-body-secondary d-none">
+                      No accounts yet. Turn on sign-in above to create the administrator, then add the rest of your household.
+                    </div>
+                    <div class="table-responsive">
+                      <table class="table table-sm users-table mb-2 d-none" id="users-table">
+                        <thead>
+                          <tr><th>User</th><th>Access</th><th class="text-end">Actions</th></tr>
+                        </thead>
+                        <tbody id="users-table-body"></tbody>
+                      </table>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                      <button type="button" class="btn btn-outline-primary btn-sm" id="users-add-button">
+                        <i class="bi bi-person-plus me-1"></i>Add user
+                      </button>
+                      <button type="button" class="btn btn-outline-primary btn-sm" id="users-invite-button">
+                        <i class="bi bi-envelope-plus me-1"></i>Invite someone
+                      </button>
+                    </div>
+                    <div id="invites-list" class="mt-3 d-none">
+                      <div class="small fw-semibold mb-1">Invitations</div>
+                      <ul class="list-group list-group-flush small border rounded" id="invites-items"></ul>
+                    </div>
+                    <div class="form-text mt-2">
+                      Users share this MouseSearch's MyAnonaMouse account and torrent client. Only administrators see
+                      settings, the MAM account, watches and bonus-point purchases.
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="accordion-item">
+              <h2 class="accordion-header">
+                <button class="accordion-button collapsed fw-semibold" type="button" data-bs-toggle="collapse"
+                  data-bs-target="#authProxyCollapse" aria-expanded="false" aria-controls="authProxyCollapse">
+                  <i class="bi bi-hdd-network me-2 text-primary"></i>Reverse proxy sign-in
+                </button>
+              </h2>
+              <div id="authProxyCollapse" class="accordion-collapse collapse">
+                <div class="accordion-body">
+                  <div class="d-flex flex-column">
+                    <div class="form-check form-switch mb-2">
+                      <input class="form-check-input" type="checkbox" role="switch" id="auth-proxy-enabled">
+                      <label class="form-check-label" for="auth-proxy-enabled">Trust a username header from my reverse proxy</label>
+                    </div>
+                    <p class="small text-body-secondary">
+                      For Authelia, Authentik, oauth2-proxy and similar. The proxy signs people in and passes their
+                      username in a header; MouseSearch still decides what each account may do.
+                    </p>
+                    <div class="row g-2 mb-2">
+                      <div class="col-sm-5">
+                        <div class="form-floating">
+                          <input type="text" class="form-control" id="auth-proxy-header" placeholder="Remote-User">
+                          <label for="auth-proxy-header">Username header</label>
+                        </div>
+                      </div>
+                      <div class="col-sm-7">
+                        <div class="form-floating">
+                          <input type="text" class="form-control" id="auth-proxy-networks" placeholder="172.18.0.0/16">
+                          <label for="auth-proxy-networks">Trusted proxy addresses (IPs or CIDR, comma-separated)</label>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="form-text mb-2" id="auth-proxy-address-hint"></div>
+                    <div class="form-check mb-2">
+                      <input class="form-check-input" type="checkbox" id="auth-proxy-auto-create">
+                      <label class="form-check-label" for="auth-proxy-auto-create">
+                        Create an account automatically the first time someone new signs in through the proxy
+                      </label>
+                    </div>
+                    <div class="form-floating">
+                      <input type="url" class="form-control" id="auth-proxy-logout-url" placeholder="https://auth.example.com/logout">
+                      <label for="auth-proxy-logout-url">Proxy sign-out URL (optional)</label>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="accordion-item">
+              <h2 class="accordion-header">
+                <button class="accordion-button collapsed fw-semibold" type="button" data-bs-toggle="collapse"
+                  data-bs-target="#authAdvancedCollapse" aria-expanded="false" aria-controls="authAdvancedCollapse">
+                  <i class="bi bi-link-45deg me-2 text-primary"></i>Webhooks &amp; advanced
+                </button>
+              </h2>
+              <div id="authAdvancedCollapse" class="accordion-collapse collapse">
+                <div class="accordion-body">
+                  <div class="d-flex flex-column">
+                    <p class="small mb-2">
+                      With sign-in on, torrent-client "run on completion" calls to <code>/organize</code> need this token,
+                      as a <code>?token=</code> parameter or an <code id="auth-webhook-header-name">X-MouseSearch-Token</code> header:
+                    </p>
+                    <div class="input-group input-group-sm mb-2">
+                      <input type="text" class="form-control font-monospace" id="auth-webhook-example" readonly>
+                      <button class="btn btn-outline-secondary" type="button" id="auth-webhook-copy" title="Copy">
+                        <i class="bi bi-clipboard"></i>
+                      </button>
+                      <button class="btn btn-outline-secondary" type="button" id="auth-webhook-regenerate">New token</button>
+                    </div>
+                    <div class="form-floating mt-2">
+                      <input type="text" class="form-control" id="auth-trusted-origins" placeholder="https://books.example.com">
+                      <label for="auth-trusted-origins">Extra trusted addresses (comma-separated, rarely needed)</label>
+                    </div>
+                    <div class="form-text">
+                      Only needed if saving changes fails with a "came from a different site" error behind a proxy that
+                      rewrites the Host header.
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button type="button" class="btn btn-primary w-100" id="auth-settings-save">
+            <i class="bi bi-shield-lock me-1"></i>Save sign-in settings
+          </button>
+          <div class="small text-center mt-2" id="auth-settings-message" role="status"></div>
         </div>
       </div>
 

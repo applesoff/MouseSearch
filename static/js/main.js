@@ -502,6 +502,17 @@ function handleResultThumbnailError(imgElement) {
 
 window.handleResultThumbnailError = handleResultThumbnailError;
 
+// Below 992px a cover fills its column, but a tall one would be very tall, so cap its frame's
+// width at whatever makes it 400px high (see .result-cover-frame).
+function fitResultCover(imgElement) {
+    const frame = imgElement?.parentElement;
+    if (!frame || !imgElement.naturalWidth || !imgElement.naturalHeight) return;
+    const width = Math.round(400 * imgElement.naturalWidth / imgElement.naturalHeight);
+    frame.style.setProperty('--result-cover-max-width', `${width}px`);
+}
+
+window.fitResultCover = fitResultCover;
+
 function hardcoverUrl(metadata) {
     const slug = String(metadata?.slug || '').trim();
     if (!slug) return '';
@@ -805,7 +816,7 @@ function renderHardcoverMetadata(enrichment, { torrentId = '' } = {}) {
             <div class="hardcover-match hardcover-match--static d-flex flex-column gap-1 text-decoration-none pe-none">
                 <div class="d-flex align-items-center gap-1 text-body-secondary" style="font-size: 0.7rem;">
                     <img src="${HARDCOVER_LOGO_URL}" alt="" style="width: 0.8rem; height: 0.8rem; object-fit: contain;" loading="lazy">
-                    <span class="text-uppercase fw-semibold" style="letter-spacing: 0.05em;">Hardcover</span>
+                    <span class="hardcover-wordmark text-uppercase fw-semibold" style="letter-spacing: 0.05em;">Hardcover</span>
                 </div>
                 <div style="font-size: 0.8rem;">${displayMessage}</div>
             </div>`;
@@ -828,7 +839,7 @@ function renderHardcoverMetadata(enrichment, { torrentId = '' } = {}) {
             <${tagName} class="hardcover-match__content text-decoration-none ${url ? '' : 'pe-none'}" ${linkAttrs}>
                 <div class="d-flex align-items-center gap-1 text-body-secondary" style="font-size: 0.7rem;">
                     <img src="${HARDCOVER_LOGO_URL}" alt="" style="width: 0.8rem; height: 0.8rem; object-fit: contain;" loading="lazy">
-                    <span class="text-uppercase fw-semibold" style="letter-spacing: 0.05em;">Hardcover</span>
+                    <span class="hardcover-wordmark text-uppercase fw-semibold" style="letter-spacing: 0.05em;">Hardcover</span>
                 </div>
                 ${hasRating ? `<div>${renderStarRating(rating, metadata.ratings_count, { hideCountOnMobile: true })}</div>` : ''}
                 ${publishedText ? `<div class="text-body-secondary hardcover-mobile-hide" style="font-size: 0.8rem;">Published ${escapeHtml(publishedText)}</div>` : ''}
@@ -1572,6 +1583,13 @@ function flushPendingHardcoverEnrichmentUpdates() {
     queuedPayloads.forEach(applyHardcoverEnrichmentUpdate);
 }
 
+// JSON with object keys sorted, so the same data always gives the same string.
+function stableJsonString(value) {
+    return JSON.stringify(value, (key, item) => (item && typeof item === 'object' && !Array.isArray(item)
+        ? Object.fromEntries(Object.keys(item).sort().map(name => [name, item[name]]))
+        : item));
+}
+
 function applyHardcoverEnrichmentUpdate(payload) {
     const torrentId = String(payload?.torrent_id || '');
     const searchId = String(payload?.search_id || '');
@@ -1584,6 +1602,14 @@ function applyHardcoverEnrichmentUpdate(payload) {
     const resultItem = document.querySelector(`.result-item[data-torrent-id="${escapedTorrentId}"]`);
     if (!resultItem) return;
     if (searchId && resultItem.dataset.searchId && resultItem.dataset.searchId !== searchId) return;
+
+    // Each poll (every second while loading) returns every result so far. Redrawing a card
+    // that already shows its result reloads the logo and cover, so they blink, and would
+    // undo a reading status set since. The poll's keys come sorted and the live update's
+    // don't, so compare with sorted keys.
+    const signature = stableJsonString(enrichment);
+    if (resultItem.dataset.hardcoverApplied === signature) return;
+    resultItem.dataset.hardcoverApplied = signature;
 
     resultItem.dataset.hardcoverState = enrichment.hardcover ? 'matched' : 'unresolved';
     resultItem.dataset.hardcoverScore = String(enrichment.match_score || 0);
@@ -1868,15 +1894,32 @@ const DEFAULT_REL_PATH_TEMPLATE = "{Author}/{Title}";
 // Seeded from the server-rendered REL_PATH_TEMPLATE ("Default Relative Path" in
 // Settings) so the configured value is available before the settings form is
 // snapshotted, then kept in sync as the user edits and saves that setting.
-let savedRelPathTemplate = String(window.REL_PATH_TEMPLATE || "").trim() || DEFAULT_REL_PATH_TEMPLATE;
+// Blank is a real setting: no subfolder.
+let savedRelPathTemplate = String(window.REL_PATH_TEMPLATE ?? DEFAULT_REL_PATH_TEMPLATE).trim();
 
 function setSavedRelPathTemplate(value) {
-    const normalized = normalizeRelPathTemplate(value || DEFAULT_REL_PATH_TEMPLATE);
-    savedRelPathTemplate = normalized || DEFAULT_REL_PATH_TEMPLATE;
+    savedRelPathTemplate = normalizeRelPathTemplate(value ?? '').trim();
 }
 
 function normalizeRelPathTemplate(template) {
     return String(template || "").replace(/\\/g, '/');
+}
+
+/**
+ * A blank template puts files straight into the destination folder. For one download it is sent
+ * as "." (NO_SUBFOLDER_TEMPLATE in app.py), because a blank per-download path means "use the
+ * configured template".
+ */
+const NO_SUBFOLDER_TEMPLATE = '.';
+const NO_SUBFOLDER_TEXT = 'No subfolder: files go straight into the destination folder';
+
+/** A rendered relative path for previews, spelling out what a blank template means. */
+function relPathForDisplay(path, template = null) {
+    const rendered = String(path || '').trim();
+    const blankTemplate = template !== null && !normalizeRelPathTemplate(template).trim();
+    return rendered === NO_SUBFOLDER_TEMPLATE || (!rendered && blankTemplate)
+        ? `(${NO_SUBFOLDER_TEXT.toLowerCase()})`
+        : String(path || '');
 }
 
 const MAIN_CAT_DISPLAY_NAMES = {
@@ -2069,7 +2112,7 @@ function templateHasToken(template, token) {
 }
 
 function getRelPathTemplateValue() {
-    return savedRelPathTemplate || DEFAULT_REL_PATH_TEMPLATE;
+    return savedRelPathTemplate;
 }
 
 /**
@@ -2128,12 +2171,13 @@ function splitRelPathTemplate(text) {
  *
  * options:
  *   input        the text input holding the template (required)
- *   fallback     template to show when the input is empty (e.g. the global default)
+ *   fallback     template to show when the input is empty (none by default: blank is a choice)
+ *   emptyText    placeholder shown in an empty field (default: what a blank template means)
  *   tokenValues  optional {token: resolvedValue} used for tooltips, and to mark
  *                menu entries for tokens the current item has no value for
  *   onChange     called with the new template after any edit
  */
-function createTemplateTokenEditor({ input, fallback = () => DEFAULT_REL_PATH_TEMPLATE, tokenValues = null, onChange = () => {} }) {
+function createTemplateTokenEditor({ input, fallback = () => '', emptyText = NO_SUBFOLDER_TEXT, tokenValues = null, onChange = () => {} }) {
     const wrap = document.createElement('div');
     wrap.className = 'template-token-editor-wrap';
 
@@ -2361,8 +2405,8 @@ function createTemplateTokenEditor({ input, fallback = () => DEFAULT_REL_PATH_TE
     }
 
     function decoratePills() {
-        // Shown only when the field is emptied, i.e. "no override, inherit this".
-        editor.dataset.placeholder = normalizeRelPathTemplate(fallback() || '');
+        // Shown only when the field is empty: a blank template means no subfolder.
+        editor.dataset.placeholder = emptyText || normalizeRelPathTemplate(fallback() || '');
         const values = currentValues();
         pillsIn().forEach(pill => {
             const spec = REL_PATH_TOKEN_SPECS.get(pill.dataset.base);
@@ -3031,6 +3075,14 @@ function formatPrimarySeriesLabel(primarySeries) {
 function initializeEventStream() {
     const eventSource = new EventSource(`${APP_BASE}/events`);
 
+    eventSource.onopen = function () {
+        // Events missed while disconnected are not replayed. In particular,
+        // completed torrents leave the monitor and will never broadcast again.
+        for (const [hash, resultItem] of hashToElementMap) {
+            fetchAndUpdateTorrentStatus(hash, resultItem);
+        }
+    };
+
     eventSource.onmessage = function (event) {
         try {
             const data = JSON.parse(event.data);
@@ -3091,6 +3143,7 @@ function initializeEventStream() {
                         const element = document.getElementById(elementId);
                         if (element) element.textContent = userData[dataKey] || userData['seedbonus'] || 'N/A';
                     }
+                    setMamExtras(userData);
                     if (userData.seedbonus !== undefined) {
                         window.currentBonusPoints = parseFloat(userData.seedbonus || 0);
                         updateMaxUploadPurchaseDisplay();
@@ -3119,7 +3172,8 @@ function initializeEventStream() {
                     }
                     break;
                 default:
-                    console.warn('[SSE] Unknown event type:', data.event);
+                    // Other scripts (accounts.js) listen for their own events.
+                    window.dispatchEvent(new CustomEvent('mousesearch:event', { detail: data }));
             }
         } catch (error) {
             console.error('[SSE] Failed to parse event data:', error);
@@ -3199,6 +3253,7 @@ function renderJsonTree(data, containerId) {
 
 async function getTorrentHashByMID(torrentId) {
     if (torrentHashMap[torrentId]) return torrentHashMap[torrentId];
+    if (!viewerCan('status')) return null;
     try {
         const response = await fetch(`${APP_BASE}/client/resolve_mid`, {
             method: 'POST',
@@ -3257,30 +3312,56 @@ function updateTorrentUI(hash, data, resultItem) {
 
     const errorStates = ['error', 'missingFiles'];
     const seedingStates = ['uploading', 'stalledUP', 'checkingUP', 'forcedUP', 'pausedUP', 'queuedUP'];
-    const downloadingStates = ['downloading', 'metaDL', 'stalledDL', 'checkingDL', 'forcedDL', 'allocating', 'moving', 'checkingResumeData', 'queuedDL', 'pausedDL'];
+    const downloadingStates = ['downloading', 'metaDL', 'forcedMetaDL', 'stalledDL', 'checkingDL', 'forcedDL', 'allocating', 'moving', 'checkingResumeData', 'queuedDL', 'pausedDL', 'stoppedDL'];
 
     let htmlContent = '';
     if (downloadingStates.includes(state)) {
-        const isPaused = state.includes('paused');
-        const animatedClass = isPaused ? '' : 'progress-bar-striped progress-bar-animated';
-        const bgClass = isPaused ? 'bg-secondary' : 'bg-primary';
-        const etaText = isPaused ? 'Paused' : `ETA: ${formatDuration(etaSeconds)}`;
-        const stateLabel = state === 'metaDL' ? 'Metadata' : (isPaused ? 'Paused' : 'Downloading');
+        const isPaused = ['pausedDL', 'stoppedDL'].includes(state);
+        const isQueued = state === 'queuedDL';
+        const isConnecting = state === 'stalledDL'
+            || (['downloading', 'forcedDL'].includes(state) && !data.progress && !(data.dlspeed > 0));
+        const preparationLabels = {
+            metaDL: 'Fetching metadata', forcedMetaDL: 'Fetching metadata',
+            checkingDL: 'Checking files', checkingResumeData: 'Checking saved progress',
+            allocating: 'Preparing files', moving: 'Moving files',
+        };
+        const isPreparing = !!preparationLabels[state];
+        const isWaiting = isPaused || isQueued || isConnecting || isPreparing;
+        const animatedClass = isPaused || isQueued ? '' : 'progress-bar-striped progress-bar-animated';
+        const bgClass = isPaused || isQueued ? 'bg-secondary' : 'bg-primary';
+        const hasEta = Number.isFinite(etaSeconds) && etaSeconds > 0 && etaSeconds < 8640000;
+        const etaText = !isWaiting && hasEta ? `ETA: ${formatDuration(etaSeconds)}` : '';
+        const stateLabel = isPaused ? 'Paused' : isQueued ? 'Queued'
+            : preparationLabels[state] || (isConnecting ? 'Connecting to peers' : 'Downloading');
+        const activityIcon = isConnecting || isPreparing
+            ? '<span class="spinner-border spinner-border-sm me-1 align-middle" aria-hidden="true"></span>' : '';
+        let statusDetail = '';
+        if (isConnecting) {
+            const connectedPeers = Number(data.num_seeds || 0) + Number(data.num_leechs || 0);
+            statusDetail = connectedPeers > 0
+                ? `${connectedPeers} peer${connectedPeers === 1 ? '' : 's'} connected. Waiting for data.`
+                : 'Torrent added. Waiting for peers to send data.';
+        } else if (isQueued) {
+            statusDetail = 'Torrent added. Waiting for a download slot.';
+        }
         htmlContent = `
             <div class="d-flex justify-content-between small mb-1 text-muted">
-                <span>${stateLabel}</span><span>${etaText}</span>
+                <span>${activityIcon}${stateLabel}<span class="torrent-status-percent"> ${progressPercent}%</span></span><span>${etaText}</span>
             </div>
             <div class="progress" role="progressbar" aria-label="Download progress" aria-valuenow="${progressPercent}" aria-valuemin="0" aria-valuemax="100" style="height: 20px;">
                 <div class="progress-bar ${animatedClass} ${bgClass}" style="width: ${progressPercent}%">${progressPercent}%</div>
-            </div>`;
+            </div>
+            ${statusDetail ? `<div class="small text-body-secondary mt-1">${statusDetail}</div>` : ''}`;
     } else if (seedingStates.includes(state) || progressPercent >= 100) {
+        // Below 992px the card shows only the one-line version (see .result-download-slot).
         htmlContent = `
-             <div class="d-flex justify-content-between small mb-1 text-success">
+             <div class="d-flex justify-content-between small mb-1 text-success torrent-status-wide">
                 <span>Complete</span><span><i class="bi bi-check-all"></i></span>
             </div>
-            <div class="progress" role="progressbar" style="height: 20px;">
+            <div class="progress torrent-status-wide" role="progressbar" style="height: 20px;">
                 <div class="progress-bar bg-success" style="width: 100%">Seeding</div>
-            </div>`;
+            </div>
+            <div class="torrent-status-line"><i class="bi bi-check-circle-fill" aria-hidden="true"></i>Seeding</div>`;
     } else if (errorStates.includes(state)) {
         const errorText = trackerError || state;
         htmlContent = `<div class="alert alert-danger py-1 px-2 mb-0 small text-center"><i class="bi bi-exclamation-triangle-fill"></i> Error: ${errorText}</div>`;
@@ -3322,7 +3403,7 @@ function updateTorrentUI(hash, data, resultItem) {
 function pollTorrentStatus(hash, resultItem) {
     hashToElementMap.set(hash, resultItem);
 
-    const waitingHtml = `<span class="badge bg-info text-wrap">Waiting for updates...</span>`;
+    const waitingHtml = `<span class="badge bg-info text-wrap"><span class="spinner-border spinner-border-sm me-1 align-middle" aria-hidden="true"></span>Added · Checking download status…</span>`;
 
     // 1. Update List Item Containers
     if (resultItem) {
@@ -3412,7 +3493,15 @@ function syncTypeCategoryOptions() {
     });
 }
 
+// Whether the person viewing may do something (always, while sign-in is off).
+// Guests only see the torrent client when the administrator allows it.
+function viewerCan(capability) {
+    if (!window.AUTH_ENABLED || window.IS_ADMIN) return true;
+    return ((window.CURRENT_ACCOUNT && window.CURRENT_ACCOUNT.capabilities) || []).includes(capability);
+}
+
 function checkClientStatus() {
+    if (!viewerCan('status')) return;
     const statusSpan = document.getElementById("client-status");
     const statusMessage = document.getElementById("client-status-message");
     const statusIconSpan = document.getElementById("client-status-icon");
@@ -3459,6 +3548,7 @@ function checkClientStatus() {
 }
 
 function refreshCategories() {
+    if (!viewerCan('status')) return;
     fetch(`${APP_BASE}/client/categories`, { cache: "no-store" })
         .then(response => response.json())
         .then(data => {
@@ -3541,7 +3631,44 @@ function hideMamNotConfiguredPrompt() {
     notConfiguredToastShown = false;
 }
 
+
+// Wedges on hand (jsonLoad.php's "wedges") and how much can be downloaded before
+// the ratio falls to 2.0 (VIP) and to 1.0 (the site minimum), worked out by the server.
+function setMamExtras(data) {
+    const wedgesElement = document.getElementById('mam-wedges');
+    if (wedgesElement) {
+        const wedges = data ? Number(data.wedges) : NaN;
+        wedgesElement.textContent = Number.isFinite(wedges) ? wedges.toLocaleString() : 'N/A';
+    }
+    const budgetElement = document.getElementById('mam-download-budget');
+    if (budgetElement) {
+        const bytes = (key) => (data && data[key] !== null && data[key] !== undefined ? Number(data[key]) : NaN);
+        const floorBudget = bytes('download_budget_bytes');
+        const vipBudget = bytes('vip_budget_bytes');
+        if (!Number.isFinite(floorBudget)) {
+            budgetElement.textContent = 'N/A';
+            budgetElement.removeAttribute('title');
+            return;
+        }
+        const size = (value) => {
+            const gib = value / 1024 ** 3;
+            return gib >= 1024 ? `${(gib / 1024).toFixed(1)} TiB`
+                : gib >= 10 ? `${Math.floor(gib).toLocaleString()} GiB` : `${gib.toFixed(1)} GiB`;
+        };
+        const minRatio = Number(data.min_ratio || 1).toFixed(1);
+        const vipRatio = Number(data.vip_ratio || 2).toFixed(1);
+        // One line each: what keeps the ratio VIP needs, then MyAnonaMouse's minimum.
+        const line = (value, ratio, tone) => `<div class="${tone}">${size(value)} (to keep &gt;${ratio} ratio)</div>`;
+        budgetElement.innerHTML = (Number.isFinite(vipBudget) ? line(vipBudget, vipRatio, vipBudget === 0 ? 'text-warning-emphasis' : '') : '')
+            + line(floorBudget, minRatio, floorBudget / 1024 ** 3 < 10 ? 'text-danger' : '');
+        budgetElement.title = `How much you can download before your ratio falls to ${vipRatio} (needed for VIP) `
+            + `or to ${minRatio} (MyAnonaMouse's minimum). Freeleech downloads don't count.`;
+    }
+}
+
 function loadMamUserData() {
+    // The shared MAM account's details are only shown to administrators.
+    if (window.IS_ADMIN === false) return;
     fetch(`${APP_BASE}/mam/user_data`, { cache: "no-store" })
         .then(async response => {
             const data = await response.json().catch(() => ({}));
@@ -3576,6 +3703,7 @@ function loadMamUserData() {
             document.getElementById('mam-downloaded').textContent = data.downloaded || 'N/A';
             document.getElementById('mam-ratio').textContent = data.ratio || 'N/A';
             document.getElementById('mam-bonus').textContent = data.seedbonus_formatted || 'N/A';
+            setMamExtras(data);
 
             window.currentVipUntil = data.vip_until;
             window.currentBonusPoints = parseFloat(data.seedbonus || 0);
@@ -3631,6 +3759,7 @@ function loadMamUserData() {
             document.getElementById('mam-downloaded').textContent = 'N/A';
             document.getElementById('mam-ratio').textContent = 'N/A';
             document.getElementById('mam-bonus').textContent = 'N/A';
+            setMamExtras(null);
             window.currentVipUntil = null;
             window.currentBonusPoints = 0;
             window.isVipActive = false;
@@ -3696,6 +3825,7 @@ function initializeSnatchedTorrents() {
 }
 
 async function fetchAndUpdateTorrentStatus(hash, resultItem) {
+    if (!viewerCan('status')) return;
     try {
         const response = await fetch(`${APP_BASE}/client/info/${hash}`, { cache: "no-store" });
         if (response.ok) {
@@ -3920,6 +4050,8 @@ function updateMamProxyStatusPanel(proxyStatus) {
 }
 
 async function fetchPublicIP() {
+    // The network panel lives in the administrator's settings.
+    if (window.IS_ADMIN === false) return;
     const fetchIpRoute = async (route) => {
         try {
             const response = await fetch(`${APP_BASE}/system/public_ip?route=${route}`);
@@ -4006,7 +4138,8 @@ document.addEventListener("DOMContentLoaded", async function () {
 
     const hapticsToggle = document.getElementById('HAPTICS_ENABLED');
     const syncHapticsState = () => {
-        const enabled = hapticsToggle ? !!hapticsToggle.checked : true;
+        // The settings switch exists only while sign-in is off; otherwise it's the person's own choice.
+        const enabled = hapticsToggle ? !!hapticsToggle.checked : window.HAPTICS_ENABLED !== false;
         setHapticsEnabled(enabled);
     };
 
@@ -4208,10 +4341,12 @@ document.addEventListener("DOMContentLoaded", async function () {
         if (toggle) {
             event.preventDefault();
             event.stopImmediatePropagation();
-            triggerHaptic('tap');
             let picker = toggle.closest('[data-hardcover-status-picker]');
             if (!picker) return;
+            // Decide before the haptic: on iPhones it clicks a hidden switch, and that click
+            // counts as one outside the menu and closes it.
             const shouldOpen = !picker.classList.contains('is-open');
+            triggerHaptic('tap');
             if (!shouldOpen) {
                 closeHardcoverStatusPickers();
                 return;
@@ -4227,6 +4362,21 @@ document.addEventListener("DOMContentLoaded", async function () {
             }
             closeHardcoverStatusPickers();
         }
+    });
+
+    // While a Hardcover status menu is open, a tap anywhere else only closes it: it doesn't also
+    // press a button, follow a link, focus a field or open a book underneath. These run first
+    // (window, capture phase). Blocking pointerdown and mousedown stops focus; scrolling still works.
+    const swallowTapOutsideHardcoverPicker = (event) => {
+        if (!event.isTrusted) return; // e.g. the hidden switch triggerHaptic clicks on iPhones
+        const openPicker = document.querySelector('[data-hardcover-status-picker].is-open');
+        if (!openPicker || openPicker.contains(event.target)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (event.type === 'click') closeHardcoverStatusPickers();
+    };
+    ['pointerdown', 'mousedown', 'click'].forEach((type) => {
+        window.addEventListener(type, swallowTapOutsideHardcoverPicker, true);
     });
 
     document.addEventListener('keydown', (event) => {
@@ -4495,7 +4645,7 @@ document.addEventListener("DOMContentLoaded", async function () {
             settingsSnapshot[name] = values;
         });
         settingsDirty = false;
-        setSavedRelPathTemplate(settingsSnapshot.REL_PATH_TEMPLATE || DEFAULT_REL_PATH_TEMPLATE);
+        setSavedRelPathTemplate(settingsSnapshot.REL_PATH_TEMPLATE ?? '');
     }
 
     function restoreSettingsSnapshot() {
@@ -4545,7 +4695,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         isRestoringSettings = false;
         settingsDirty = false;
         updateDependentFields();
-        setSavedRelPathTemplate(settingsSnapshot.REL_PATH_TEMPLATE || DEFAULT_REL_PATH_TEMPLATE);
+        setSavedRelPathTemplate(settingsSnapshot.REL_PATH_TEMPLATE ?? '');
         syncHapticsState();
         const relTemplateInput = document.getElementById('REL_PATH_TEMPLATE');
         if (relTemplateInput) relTemplateInput.dispatchEvent(new Event('input', { bubbles: true }));
@@ -4589,8 +4739,26 @@ document.addEventListener("DOMContentLoaded", async function () {
         }
     });
 
+    // Settings > General > Appearance: Light / Dark / Auto, applied straight away (and saved to
+    // a signed-in person's profile by accounts.js, as from their account window).
+    const themeChoiceButtons = document.querySelectorAll('[data-theme-choice]');
+    const showThemeChoice = () => {
+        const current = window.MouseSearchTheme?.get() || 'auto';
+        themeChoiceButtons.forEach(button => {
+            const chosen = button.dataset.themeChoice === current;
+            button.classList.toggle('active', chosen);
+            button.setAttribute('aria-pressed', String(chosen));
+        });
+    };
+    themeChoiceButtons.forEach(button => button.addEventListener('click', () => {
+        window.MouseSearchTheme?.set(button.dataset.themeChoice);
+        showThemeChoice();
+    }));
+    showThemeChoice();
+
     if (settingsOffcanvasEl) {
         settingsOffcanvasEl.addEventListener('show.bs.offcanvas', () => {
+            showThemeChoice();
             captureSettingsSnapshot();
         });
         settingsOffcanvasEl.addEventListener('hide.bs.offcanvas', () => {
@@ -4635,8 +4803,8 @@ document.addEventListener("DOMContentLoaded", async function () {
 
         // Built the same way the real path is, so stray separators preview honestly.
         const updatePathPreview = () => {
-            const template = relTemplateInput.value?.trim() || DEFAULT_REL_PATH_TEMPLATE;
-            previewOutput.textContent = buildRelativePathFromTemplate(template, previewData);
+            const template = relTemplateInput.value?.trim() || '';
+            previewOutput.textContent = relPathForDisplay(buildRelativePathFromTemplate(template, previewData), template);
         };
 
         relTemplateInput.addEventListener('input', updatePathPreview);
@@ -4644,7 +4812,6 @@ document.addEventListener("DOMContentLoaded", async function () {
         // Same token editor as the confirm modal and the category override blocks.
         const globalTemplateEditor = createTemplateTokenEditor({
             input: relTemplateInput,
-            fallback: () => DEFAULT_REL_PATH_TEMPLATE,
             onChange: () => {
                 updatePathPreview();
                 if (!isRestoringSettings) settingsDirty = true;
@@ -6003,10 +6170,13 @@ document.addEventListener("DOMContentLoaded", async function () {
         const items = [...container.querySelectorAll('.result-item')];
         if (items.length <= 1) return;
 
+        // Put the sorted cards back where they were, so the bottom pager stays below them.
+        const parent = items[0].parentNode;
+        const after = items[items.length - 1].nextSibling;
         items.sort((left, right) => compareResultItems(left, right, currentResultsSort));
         const fragment = document.createDocumentFragment();
         items.forEach(item => fragment.appendChild(item));
-        container.appendChild(fragment);
+        parent.insertBefore(fragment, after);
     }
 
     function refreshAppLogoState() {
@@ -6709,6 +6879,9 @@ document.addEventListener("DOMContentLoaded", async function () {
     // Download Confirmation & Modal Variables
     let pendingDownloadData = null;
     let pendingButton = null;
+    // Set when something other than a plain download opened the dialog (approving a
+    // book request); called with the download data instead of sending it to /client/add.
+    let pendingConfirmAction = null;
     const confirmModalEl = document.getElementById('downloadConfirmModal');
     const confirmModal = confirmModalEl ? new bootstrap.Modal(confirmModalEl) : null;
     const confirmInput = document.getElementById('confirm-path-input');
@@ -6904,7 +7077,8 @@ document.addEventListener("DOMContentLoaded", async function () {
         return {
             main_cat: mainCat,
             root_path: String(entry?.root_path || '').trim(),
-            rel_path_template: String(entry?.rel_path_template || '').trim(),
+            // null: the template switch is off (use the global one); '': no subfolder.
+            rel_path_template: entry?.rel_path_template == null ? null : String(entry.rel_path_template).trim(),
             link_mode: (linkMode === 'copy' || linkMode === 'hardlink') ? linkMode : ''
         };
     }
@@ -7002,7 +7176,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     function categoryOverrideSummary(state) {
         const bits = [];
         if (state.root_path) bits.push('custom root');
-        if (state.rel_path_template) bits.push('custom template');
+        if (state.rel_path_template != null) bits.push(state.rel_path_template ? 'custom template' : 'no subfolder');
         if (state.link_mode) bits.push('custom link mode');
         return bits.length ? `· ${bits.join(' · ')}` : '· inherits everything';
     }
@@ -7080,12 +7254,10 @@ document.addEventListener("DOMContentLoaded", async function () {
         const templateInput = document.createElement('input');
         templateInput.type = 'text';
         templateInput.className = 'form-control form-control-sm font-monospace mt-2 d-none category-override-template';
-        templateInput.placeholder = getRelPathTemplateValue();
-        templateInput.value = entry.rel_path_template;
+        templateInput.value = entry.rel_path_template ?? '';
 
         const templateEditor = createTemplateTokenEditor({
             input: templateInput,
-            fallback: () => getRelPathTemplateValue(),
             onChange: () => { syncBlock(); markDirty(); }
         });
         templateEditor.element.appendChild(templateInput);
@@ -7119,14 +7291,14 @@ document.addEventListener("DOMContentLoaded", async function () {
         block.append(valueInput, header, collapse);
 
         rootToggle.input.checked = Boolean(entry.root_path);
-        templateToggle.input.checked = Boolean(entry.rel_path_template);
+        templateToggle.input.checked = entry.rel_path_template != null;
         linkToggle.input.checked = Boolean(entry.link_mode);
 
         const markDirty = () => { if (!isRestoringSettings) settingsDirty = true; };
 
-        /** Effective template for this block: its own when set, else the global one. */
+        /** Effective template for this block: its own (even blank) when switched on, else the global one. */
         const effectiveTemplate = () => normalizeRelPathTemplate(
-            (templateToggle.input.checked ? templateInput.value.trim() : '') || getRelPathTemplateValue()
+            templateToggle.input.checked ? templateInput.value.trim() : getRelPathTemplateValue()
         );
 
         function syncBlock() {
@@ -7137,7 +7309,7 @@ document.addEventListener("DOMContentLoaded", async function () {
             const state = {
                 main_cat: entry.main_cat,
                 root_path: rootToggle.input.checked ? rootInput.value.trim() : '',
-                rel_path_template: templateToggle.input.checked ? templateInput.value.trim() : '',
+                rel_path_template: templateToggle.input.checked ? templateInput.value.trim() : null,
                 link_mode: linkToggle.input.checked ? linkSelect.value : ''
             };
             valueInput.value = JSON.stringify(state);
@@ -7157,7 +7329,7 @@ document.addEventListener("DOMContentLoaded", async function () {
             rootSpan.textContent = `${effectiveRoot}/`;
             const relSpan = document.createElement('span');
             relSpan.className = 'category-override-preview-rel';
-            relSpan.textContent = rendered;
+            relSpan.textContent = relPathForDisplay(rendered, effectiveTemplate());
             previewEl.append(rootSpan, relSpan);
         }
 
@@ -7180,9 +7352,9 @@ document.addEventListener("DOMContentLoaded", async function () {
             markDirty();
         });
 
-        // Seed the pill editor from the global template when the block has none yet,
-        // so [+] and drag have something to act on.
-        if (!templateInput.value) templateInput.value = normalizeRelPathTemplate(getRelPathTemplateValue());
+        // Seed the pill editor from the global template while the switch is off, so turning it
+        // on starts from that. A template switched on and left blank stays blank (no subfolder).
+        if (entry.rel_path_template == null) templateInput.value = normalizeRelPathTemplate(getRelPathTemplateValue());
         syncBlock();
         return block;
     }
@@ -7411,7 +7583,7 @@ document.addEventListener("DOMContentLoaded", async function () {
 
     function updateConfirmPathPreview() {
         if (previewSpan && confirmInput) {
-            previewSpan.textContent = confirmInput.value || '';
+            previewSpan.textContent = relPathForDisplay(confirmInput.value || '', confirmTemplateInput?.value ?? null);
         }
         if (confirmDestinationRoot) {
             const root = String(confirmDestinationSelect?.value || '').trim();
@@ -7435,7 +7607,6 @@ document.addEventListener("DOMContentLoaded", async function () {
         // would render nothing.
         confirmTemplateEditor = createTemplateTokenEditor({
             input: confirmTemplateInput,
-            fallback: () => confirmDefaultTemplate || getRelPathTemplateValue(),
             tokenValues: () => Object.fromEntries(
                 REL_PATH_TOKENS.map(spec => [spec.token, confirmTokenValues[spec.key] || ''])
             ),
@@ -7448,9 +7619,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         confirmTemplateInput.addEventListener('input', applyConfirmTemplate);
 
         confirmResetTemplateBtn?.addEventListener('click', () => {
-            confirmTemplateInput.value = normalizeRelPathTemplate(
-                confirmDefaultTemplate || getRelPathTemplateValue()
-            );
+            confirmTemplateInput.value = normalizeRelPathTemplate(confirmDefaultTemplate);
             applyConfirmTemplate();
         });
     }
@@ -7630,10 +7799,10 @@ document.addEventListener("DOMContentLoaded", async function () {
                 }
 
                 // Update download button dataset so confirm modal reopen reflects freeleech
-                const dlBtn = resultItem.querySelector('.add-to-client-button');
-                if (dlBtn) {
+                // A card has a button for wide screens and one for narrow ones.
+                resultItem.querySelectorAll('.add-to-client-button').forEach(dlBtn => {
                     dlBtn.dataset.personalFreeleech = '1';
-                }
+                });
 
                 // Ensure a Freeleech badge exists and reflects Personal Freeleech
                 const containers = resultItem.querySelectorAll('.badge-container');
@@ -7729,6 +7898,97 @@ document.addEventListener("DOMContentLoaded", async function () {
         return { applies: true, belowMinimum: false };
     }
 
+    // ---- Warnings before a download: unsatisfied slots, ratio, low seeders ----
+    let confirmAccountCheck = null;  // /mam/download-check for the dialog that's open (administrators)
+    let confirmAccountCheckFor = null;
+
+    async function loadConfirmAccountCheck() {
+        const forData = pendingDownloadData;
+        confirmAccountCheck = null;
+        confirmAccountCheckFor = forData;
+        renderConfirmWarnings();
+        if (window.IS_ADMIN === false) return;  // the shared account's numbers are for administrators
+        try {
+            const response = await fetch(`${APP_BASE}/mam/download-check`, { headers: { Accept: 'application/json' } });
+            if (!response.ok) return;
+            const data = await response.json();
+            if (confirmAccountCheckFor !== forData) return;  // another dialog opened meanwhile
+            confirmAccountCheck = data;
+            renderConfirmWarnings();
+        } catch (error) {
+            // No warnings then; the server still refuses a download past the unsatisfied limit.
+        }
+    }
+
+    function formatBudgetSize(bytes) {
+        const gib = Math.max(0, Number(bytes) || 0) / 1024 ** 3;
+        if (gib >= 1024) return `${(gib / 1024).toFixed(1)} TiB`;
+        if (gib >= 10) return `${Math.round(gib).toLocaleString()} GiB`;
+        if (gib >= 1) return `${gib.toFixed(1)} GiB`;
+        return `${Math.max(1, Math.round(gib * 1024))} MiB`;
+    }
+
+    function renderConfirmWarnings() {
+        const box = document.getElementById('confirm-download-warnings');
+        if (!box) return;
+        const data = pendingDownloadData || {};
+        const check = confirmAccountCheck;
+        const notes = [];  // {tone, html}
+        let blocked = false;
+
+        const unsat = check?.unsat;
+        if (unsat && unsat.limit) {
+            if (unsat.free <= 0) {
+                blocked = true;
+                notes.push({ tone: 'danger', html: `<strong>No unsatisfied slots left</strong> (${unsat.count} of ${unsat.limit}). `
+                    + 'Downloading past the limit blocks downloading on MyAnonaMouse for up to 24 hours. '
+                    + 'Wait until some torrents have finished seeding.' });
+            } else if (unsat.free <= (check.unsat_warn_slots ?? 10)) {
+                notes.push({ tone: 'warning', html: `Only <strong>${unsat.free}</strong> unsatisfied slot${unsat.free === 1 ? '' : 's'} left `
+                    + `(${unsat.count} of ${unsat.limit}).` });
+            }
+        }
+
+        const freeState = computeTorrentFreeleechState(data);
+        const autoWedge = getAutoWedgeState(data);
+        const isFree = freeState.isFreeleech || autoWedge.applies || !!data.use_personal_freeleech;
+        const sizeBytes = parseSizeToBytes(data.size);
+        if (check && !isFree && sizeBytes > 0 && check.download_budget_bytes !== null && check.download_budget_bytes !== undefined) {
+            const floor = Number(check.download_budget_bytes);
+            const vip = Number(check.vip_budget_bytes);
+            const minRatio = Number(check.min_ratio || 1).toFixed(1);
+            const vipRatio = Number(check.vip_ratio || 2).toFixed(1);
+            const wedgeHint = check.wedges > 0
+                ? ` A Freeleech Wedge would make it free (you have ${Number(check.wedges).toLocaleString()}).` : '';
+            if (sizeBytes > floor) {
+                notes.push({ tone: 'danger', html: `<strong>This would drop your ratio below ${minRatio}</strong>, MyAnonaMouse's minimum `
+                    + `(${formatBudgetSize(sizeBytes)} with ${formatBudgetSize(floor)} of room).${wedgeHint}` });
+            } else if (Number.isFinite(vip) && sizeBytes > vip) {
+                notes.push({ tone: 'warning', html: `This would drop your ratio below ${vipRatio}, which VIP needs `
+                    + `(${formatBudgetSize(sizeBytes)} with ${formatBudgetSize(vip)} of room).${wedgeHint}` });
+            } else if (Number.isFinite(vip)) {
+                const large = sizeBytes >= 1024 ** 3;
+                notes.push({ tone: 'secondary', html: `Uses ${formatBudgetSize(sizeBytes)} of your ${formatBudgetSize(vip)} download budget `
+                    + `(to keep &gt;${vipRatio} ratio).${large ? wedgeHint : ''}` });
+            }
+        }
+
+        const seeders = data.seeders === '' || data.seeders === null || data.seeders === undefined ? NaN : Number(data.seeders);
+        if (Number.isFinite(seeders) && seeders <= 1) {
+            notes.push({ tone: 'warning', html: `<strong>${seeders === 0 ? 'No seeders' : 'Only 1 seeder'}.</strong> `
+                + 'If it can\'t finish downloading, it still takes an unsatisfied slot for 2 weeks, even if you delete it.' });
+        }
+
+        box.innerHTML = notes.map((note) => note.tone === 'secondary'
+            ? `<div class="small text-body-secondary mb-2"><i class="bi bi-graph-down me-1"></i>${note.html}</div>`
+            : `<div class="alert alert-${note.tone} small py-2 mb-2"><i class="bi bi-exclamation-triangle-fill me-1"></i>${note.html}</div>`).join('');
+        const confirmButton = document.getElementById('confirm-download-btn');
+        if (confirmButton) {
+            confirmButton.disabled = blocked;
+            confirmButton.classList.toggle('pe-none', blocked);
+        }
+    }
+
     function updateConfirmModalFreeleechUI() {
         if (!confirmModalEl) return;
 
@@ -7808,6 +8068,7 @@ document.addEventListener("DOMContentLoaded", async function () {
             tooltipTarget.setAttribute('data-bs-toggle', 'tooltip');
             refreshTooltip(tooltipTarget);
         }
+        renderConfirmWarnings();
     }
 
     personalFlBtn?.addEventListener('click', function () {
@@ -7835,7 +8096,8 @@ document.addEventListener("DOMContentLoaded", async function () {
         const {
             preScrollToResults = false,
             showResultsHeaderLoading = false,
-            skipPostSearchScroll = false
+            skipPostSearchScroll = false,
+            page = 1
         } = options;
         const searchRequestId = ++latestSearchRequestId;
         latestSearchQuery = queryString;
@@ -7859,6 +8121,10 @@ document.addEventListener("DOMContentLoaded", async function () {
         stopHardcoverEnrichmentPolling();
         const searchParams = new URLSearchParams(queryString || '');
         searchParams.set('sort_mode', currentResultsSort);
+        // Every new search starts on page 1; the pager asks for the others.
+        searchParams.delete('page');
+        if (page > 1) searchParams.set('page', String(page));
+        if (window.resultsPerPage) searchParams.set('per_page', String(window.resultsPerPage));
         const searchUrl = `${APP_BASE}/mam/search?${searchParams.toString()}`;
         const searchMamSort = mamSortFor(currentResultsSort);
 
@@ -7930,6 +8196,39 @@ document.addEventListener("DOMContentLoaded", async function () {
                 searchButton.innerHTML = SEARCH_BUTTON_DEFAULT_HTML;
             });
     }
+
+    // Pages of results: each page is a new search for the same query.
+    resultsContainer?.addEventListener('click', (event) => {
+        const button = event.target.closest('.results-page-btn');
+        if (!button || button.disabled) return;
+        const page = parseInt(button.dataset.page, 10);
+        const query = lastPerformedQuery ?? latestSearchQuery;
+        if (!page || page < 1 || query === null || query === undefined) return;
+        performSearch(query, false, { page, showResultsHeaderLoading: true });
+    });
+
+    const resultsPerPageSelect = document.getElementById('results-per-page');
+    resultsPerPageSelect?.addEventListener('change', () => {
+        const perPage = parseInt(resultsPerPageSelect.value, 10);
+        if (!perPage) return;
+        window.resultsPerPage = perPage;
+        const query = lastPerformedQuery ?? latestSearchQuery;
+        if (query !== null && query !== undefined) {
+            performSearch(query, false, { showResultsHeaderLoading: true, skipPostSearchScroll: true });
+        }
+        fetch(`${APP_BASE}/update_results_per_page`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ per_page: perPage })
+        })
+            .then(response => response.json().then(data => ({ response, data })))
+            .then(({ response, data }) => {
+                if (!response.ok || data.status !== 'success') {
+                    throw new Error(data.message || 'Failed to save results per page.');
+                }
+            })
+            .catch(() => showToast('Failed to save results per page.', 'danger'));
+    });
 
     function restoreFormFromURL(params) {
         const queryInput = document.getElementById('query');
@@ -8106,11 +8405,12 @@ document.addEventListener("DOMContentLoaded", async function () {
         const bookModal = bootstrap.Modal.getOrCreateInstance(bookModalEl);
 
         const settingsEl = document.getElementById('settingsOffcanvas');
-        const settingsOffcanvas = bootstrap.Offcanvas.getOrCreateInstance(settingsEl);
+        // Absent for non-administrators.
+        const settingsOffcanvas = settingsEl ? bootstrap.Offcanvas.getOrCreateInstance(settingsEl) : null;
 
         // Close everything first (clean slate)
         bookModal.hide();
-        settingsOffcanvas.hide();
+        settingsOffcanvas?.hide();
 
         if (event.state) {
             // --- STATE: BOOK DETAILS ---
@@ -8120,7 +8420,7 @@ document.addEventListener("DOMContentLoaded", async function () {
             }
             // --- STATE: SETTINGS ---
             else if (event.state.type === 'settings') {
-                settingsOffcanvas.show();
+                settingsOffcanvas?.show();
             }
             // --- STATE: SEARCH RESULTS ---
             else if (event.state.type === 'search') {
@@ -8236,19 +8536,33 @@ document.addEventListener("DOMContentLoaded", async function () {
         });
     }
 
-    // Helper to find the row and open the modal
+    // Helper to find the row and open the modal; returns whether it was found.
     function openDeepLink(id) {
-        const targetRow = document.querySelector(`.result-item[data-torrent-id="${id}"]`);
+        const targetRow = document.querySelector(`.result-item[data-torrent-id="${CSS.escape(String(id))}"]`);
         if (targetRow) {
             const rawJson = targetRow.dataset.json;
             if (rawJson) {
                 try {
                     const data = JSON.parse(rawJson);
                     openBookDetailsModal(data, targetRow);
+                    return true;
                 } catch (e) { console.error("Deep link parse error", e); }
             }
         }
+        return false;
     }
+
+    // Open a torrent's details from elsewhere (e.g. the requests panel). If it is
+    // not in the current results, search for its title and pick it out by id.
+    window.MouseSearchOpenBook = async function (id, { title = '' } = {}) {
+        if (openDeepLink(id)) return true;
+        if (!title) return false;
+        const params = new URLSearchParams({ query: title, search_in_title: 'true', searchType: 'all' });
+        restoreFormFromURL(params);
+        history.pushState({ type: 'search', query: params.toString() }, '', `?${params.toString()}`);
+        await performSearch(params.toString(), false, { skipPostSearchScroll: true });
+        return openDeepLink(id);
+    };
 
     // Result Click Handling (Download/Series)
     if (resultsContainer) {
@@ -8299,9 +8613,6 @@ document.addEventListener("DOMContentLoaded", async function () {
  */
     function initiateDownloadFlow(button, resultItem) {
         const rawSeries = button.dataset.seriesInfo;
-        const primarySeries = getPrimarySeriesInfo(rawSeries);
-        const seriesName = primarySeries?.name || null;
-        const seriesNumber = primarySeries?.number || "";
 
         // 1. Construct the download payload from the button's data attributes
         const downloadData = {
@@ -8313,12 +8624,15 @@ document.addEventListener("DOMContentLoaded", async function () {
             narrator: button.dataset.narrator || "",
             title: button.dataset.title || "Unknown",
             size: button.dataset.size || '0 GiB',
+            seeders: button.dataset.seeders ?? '',
             main_cat: button.dataset.mainCat || '',
             series_info: rawSeries,
             // Source values for the {Genre}/{Format}/{Category} path tokens. Sent to the
             // server so it can render the template itself on the schedule-only path.
             catname: button.dataset.catname || '',
             filetype: button.dataset.filetype || '',
+            // MAM's cover image type, so "Save cover" can fetch the right file after organizing.
+            poster_type: button.dataset.posterType || '',
             year: getHardcoverReleaseYearForTorrent(button.dataset.id, resultItem),
 
             // Freeleech flags (used by confirm modal UI)
@@ -8328,6 +8642,26 @@ document.addEventListener("DOMContentLoaded", async function () {
             fl_vip: button.dataset.flVip ?? 0,
             use_personal_freeleech: false,
         };
+
+        openDownloadConfirm(downloadData, button);
+    }
+
+    const confirmModalTitle = confirmModalEl?.querySelector('.modal-title');
+    const confirmDownloadBtn = document.getElementById('confirm-download-btn');
+    const confirmDefaults = {
+        title: confirmModalTitle?.innerHTML || 'Confirm Download',
+        button: confirmDownloadBtn?.innerHTML || 'Start Download',
+    };
+
+    /**
+     * Shows the Confirm Download dialog (destination, path template, wedge) for ``downloadData``.
+     * Options: ``onConfirm(data)`` replaces sending it to /client/add (used to approve a
+     * book request); ``title`` and ``confirmLabel`` relabel the dialog for that.
+     */
+    function openDownloadConfirm(downloadData, button, options = {}) {
+        const seriesInfo = getPrimarySeriesInfo(downloadData.series_info);
+        const seriesName = seriesInfo?.name || null;
+        const seriesNumber = seriesInfo?.number || "";
 
         // If we've applied a wedge in this session, prefer that state.
         if (downloadData.id && window.appliedPersonalFreeleechIds?.has(String(downloadData.id))) {
@@ -8340,72 +8674,90 @@ document.addEventListener("DOMContentLoaded", async function () {
         // Save data to global vars for the "Confirm" button to use later
         pendingDownloadData = downloadData;
         pendingButton = button;
+        pendingConfirmAction = options.onConfirm || null;
 
-        if (confirmModal) {
-            if (autoOrganizeSection) {
-                autoOrganizeSection.classList.toggle('d-none', !autoOrganizeEnabled);
-            }
-            if (confirmDownloadOnly) {
-                confirmDownloadOnly.classList.toggle('d-none', autoOrganizeEnabled);
-            }
-
-            if (autoOrganizeEnabled) {
-                // --- Auto-Organize Logic (Populate Confirm Modal) ---
-                const authorValues = Object.fromEntries(
-                    Object.entries(authorTokenValues(downloadData.author))
-                        .map(([key, value]) => [key, value ? sanitizeFilename(value) : ''])
-                );
-                const cleanTitle = sanitizeFilename(downloadData.title);
-                const cleanSeries = seriesName ? sanitizeFilename(seriesName) : "";
-                const cleanSeriesNumber = seriesNumber ? sanitizeFilename(seriesNumber) : "";
-                const categoryOverride = getCategoryOverride(downloadData.main_cat);
-                const { category, genre } = splitCatname(downloadData.catname, downloadData.main_cat);
-                const cleanGenre = genre ? sanitizeFilename(genre) : "";
-                const cleanCategory = category ? sanitizeFilename(category) : "";
-                const formatToken = formatFileTypeToken(downloadData.filetype);
-                const cleanFormat = formatToken ? sanitizeFilename(formatToken) : "";
-                syncConfirmDestinationOptions(downloadData.main_cat, true);
-
-                // Seed the tag builder with this torrent's values, then apply the
-                // configured template. Editing either field from here is up to the user.
-                confirmTokenValues = {
-                    ...authorValues,
-                    narrator: downloadData.narrator ? sanitizeFilename(downloadData.narrator) : "",
-                    series: cleanSeries,
-                    seriesNumber: cleanSeriesNumber,
-                    title: cleanTitle,
-                    genre: cleanGenre,
-                    format: cleanFormat,
-                    category: cleanCategory,
-                    year: downloadData.year
-                };
-                // Category override template beats the global default.
-                confirmDefaultTemplate = normalizeRelPathTemplate(
-                    categoryOverride?.rel_path_template || getRelPathTemplateValue()
-                );
-                if (confirmTemplateInput) {
-                    confirmTemplateInput.value = confirmDefaultTemplate;
-                }
-                applyConfirmTemplate();
-            } else {
-                confirmTokenValues = {};
-                confirmDefaultTemplate = '';
-                if (confirmTemplateInput) confirmTemplateInput.value = '';
-                if (confirmInput) confirmInput.value = '';
-                syncConfirmDestinationOptions('', false);
-                updateConfirmPathPreview();
-                confirmTemplateEditor?.refresh();
-            }
-
-            // Sync Freeleech UI
-            updateConfirmModalFreeleechUI();
-
-            confirmModal.show();
-        } else {
+        if (!confirmModal) {
             // --- Direct Download (No Confirm Modal) ---
-            performDownload(downloadData, button);
+            if (pendingConfirmAction) {
+                const action = pendingConfirmAction;
+                pendingConfirmAction = null;
+                action(downloadData);
+            } else {
+                performDownload(downloadData, button);
+            }
+            return;
         }
+        if (confirmModalTitle) confirmModalTitle.innerHTML = options.title || confirmDefaults.title;
+        const presetDestination = options.destination || '';
+        if (confirmDownloadBtn) confirmDownloadBtn.innerHTML = options.confirmLabel || confirmDefaults.button;
+
+        if (autoOrganizeSection) {
+            autoOrganizeSection.classList.toggle('d-none', !autoOrganizeEnabled);
+        }
+        if (confirmDownloadOnly) {
+            confirmDownloadOnly.classList.toggle('d-none', autoOrganizeEnabled);
+        }
+
+        if (autoOrganizeEnabled) {
+            // --- Auto-Organize Logic (Populate Confirm Modal) ---
+            const authorValues = Object.fromEntries(
+                Object.entries(authorTokenValues(downloadData.author))
+                    .map(([key, value]) => [key, value ? sanitizeFilename(value) : ''])
+            );
+            const cleanTitle = sanitizeFilename(downloadData.title);
+            const cleanSeries = seriesName ? sanitizeFilename(seriesName) : "";
+            const cleanSeriesNumber = seriesNumber ? sanitizeFilename(seriesNumber) : "";
+            const categoryOverride = getCategoryOverride(downloadData.main_cat);
+            const { category, genre } = splitCatname(downloadData.catname, downloadData.main_cat);
+            const cleanGenre = genre ? sanitizeFilename(genre) : "";
+            const cleanCategory = category ? sanitizeFilename(category) : "";
+            const formatToken = formatFileTypeToken(downloadData.filetype);
+            const cleanFormat = formatToken ? sanitizeFilename(formatToken) : "";
+            syncConfirmDestinationOptions(downloadData.main_cat, true);
+            // A destination chosen for this book's owner (approving a request) wins over the type's default.
+            if (presetDestination && confirmDestinationSelect
+                && [...confirmDestinationSelect.options].some((o) => o.value === presetDestination)) {
+                confirmDestinationSelect.value = presetDestination;
+            }
+
+            // Seed the tag builder with this torrent's values, then apply the
+            // configured template. Editing either field from here is up to the user.
+            confirmTokenValues = {
+                ...authorValues,
+                narrator: downloadData.narrator ? sanitizeFilename(downloadData.narrator) : "",
+                series: cleanSeries,
+                seriesNumber: cleanSeriesNumber,
+                title: cleanTitle,
+                genre: cleanGenre,
+                format: cleanFormat,
+                category: cleanCategory,
+                year: downloadData.year
+            };
+            // A category override's template (when switched on, even blank) beats the global one.
+            confirmDefaultTemplate = normalizeRelPathTemplate(
+                categoryOverride?.rel_path_template ?? getRelPathTemplateValue()
+            );
+            if (confirmTemplateInput) {
+                confirmTemplateInput.value = confirmDefaultTemplate;
+            }
+            applyConfirmTemplate();
+        } else {
+            confirmTokenValues = {};
+            confirmDefaultTemplate = '';
+            if (confirmTemplateInput) confirmTemplateInput.value = '';
+            if (confirmInput) confirmInput.value = '';
+            syncConfirmDestinationOptions('', false);
+            updateConfirmPathPreview();
+            confirmTemplateEditor?.refresh();
+        }
+
+        // Sync Freeleech UI
+        updateConfirmModalFreeleechUI();
+        loadConfirmAccountCheck();
+
+        confirmModal.show();
     }
+    window.MouseSearchDownloads = { confirm: openDownloadConfirm };
 
     // ============================================================
     //  MODAL RENDERING LOGIC
@@ -8641,10 +8993,12 @@ document.addEventListener("DOMContentLoaded", async function () {
         dlBtn.dataset.narrator = parseMamJson(data.narrator_info) || "";
         dlBtn.dataset.title = data.title;
         dlBtn.dataset.size = data.size;
+        dlBtn.dataset.seeders = data.seeders ?? '';
         dlBtn.dataset.mainCat = data.main_cat;
         dlBtn.dataset.seriesInfo = data.series_info;
         dlBtn.dataset.catname = data.catname || '';
         dlBtn.dataset.filetype = data.filetype || data.filetypes || '';
+        dlBtn.dataset.posterType = data.poster_type || '';
         dlBtn.dataset.free = data.free;
         dlBtn.dataset.vipFreeleech = data.vip_freeleech;
         dlBtn.dataset.personalFreeleech = data.personal_freeleech;
@@ -8664,11 +9018,23 @@ document.addEventListener("DOMContentLoaded", async function () {
             initiateDownloadFlow(this, null);
         });
 
-        document.getElementById('detail-torrent-link').href = data.download_link;
+        const torrentLink = document.getElementById('detail-torrent-link');
+        if (torrentLink) {
+            // The server leaves the link out when this account can't download the book directly.
+            const canSave = !!data.download_link;
+            if (canSave) torrentLink.href = data.download_link;
+            else torrentLink.removeAttribute('href');
+            torrentLink.classList.toggle('disabled', !canSave);
+            torrentLink.setAttribute('aria-disabled', String(!canSave));
+            torrentLink.tabIndex = canSave ? 0 : -1;
+            torrentLink.title = canSave ? 'Download the .torrent file' : "Your account can't download this book directly.";
+        }
 
         const kindleBtn = document.getElementById('detail-kindle-btn');
         if (kindleBtn) {
-            const kindleEnabled = document.getElementById('KINDLE_ENABLED')?.checked;
+            // The settings switch (sign-in off / administrators), else whether this person has a Kindle address.
+            const kindleSwitch = document.getElementById('KINDLE_ENABLED');
+            const kindleEnabled = kindleSwitch ? kindleSwitch.checked && window.KINDLE_AVAILABLE !== false : !!window.KINDLE_AVAILABLE;
             const isEbook = String(data.main_cat || '') === '14';
             kindleBtn.classList.toggle('d-none', !(kindleEnabled && isEbook));
             kindleBtn.disabled = false;
@@ -8748,13 +9114,23 @@ document.addEventListener("DOMContentLoaded", async function () {
         triggerHaptic('download');
         const autoOrganizeEnabled = document.getElementById('AUTO_ORGANIZE_ON_ADD')?.checked;
         if (autoOrganizeEnabled && confirmInput) {
-            pendingDownloadData.custom_relative_path = confirmInput.value;
+            // A blank template with nothing typed means no subfolder; a blank path alone would
+            // mean "use the configured template" to the server.
+            const blankTemplate = confirmTemplateInput && !confirmTemplateInput.value.trim();
+            pendingDownloadData.custom_relative_path =
+                (!confirmInput.value.trim() && blankTemplate) ? NO_SUBFOLDER_TEMPLATE : confirmInput.value;
             pendingDownloadData.custom_destination_path = confirmDestinationSelect?.value || '';
         } else {
             delete pendingDownloadData.custom_relative_path;
             delete pendingDownloadData.custom_destination_path;
         }
         confirmModal.hide();
+        if (pendingConfirmAction) {
+            const action = pendingConfirmAction;
+            pendingConfirmAction = null;
+            action(pendingDownloadData);
+            return;
+        }
         performDownload(pendingDownloadData, pendingButton);
     });
 
@@ -8785,6 +9161,17 @@ document.addEventListener("DOMContentLoaded", async function () {
                     return;
                 }
 
+                // 1b. This account needs an administrator's approval for this one
+                if (data.status === 'request_required') {
+                    if (button) button.disabled = false;
+                    if (window.MouseSearchRequests?.offerRequest) {
+                        window.MouseSearchRequests.offerRequest(downloadData, data, button);
+                    } else {
+                        showToast(data.message, 'warning');
+                    }
+                    return;
+                }
+
                 // 2. Show Server Message
                 showToast(data.message || data.error, data.message ? 'success' : 'danger');
 
@@ -8808,8 +9195,10 @@ document.addEventListener("DOMContentLoaded", async function () {
                     if (!resultItem && downloadData.id) {
                         resultItem = document.querySelector(`.result-item[data-torrent-id="${downloadData.id}"]`);
                     }
+                    // Both of the card's buttons (wide and narrow screens) say it was added.
+                    resultItem?.querySelectorAll('.add-to-client-button').forEach(el => { el.textContent = 'Added!'; });
 
-                    const resolvingHtml = `<span class="badge bg-info text-wrap">Resolving torrent...</span>`;
+                    const resolvingHtml = `<span class="badge bg-info text-wrap"><span class="spinner-border spinner-border-sm me-1 align-middle" aria-hidden="true"></span>Added · Checking download status…</span>`;
 
                     // Update List Item
                     if (resultItem) {

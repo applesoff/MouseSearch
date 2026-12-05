@@ -164,6 +164,18 @@ class TransmissionClient(TorrentClient):
             "invalid request",
         }
 
+    def _uses_mam_tracker(self, torrent_info: dict) -> bool:
+        stats = self._get_any(torrent_info, 'tracker_stats', 'trackerStats', default=[]) or []
+        return any('myanonamouse' in str(self._get_any(entry, 'announce', 'host', default='')).lower()
+                   for entry in stats if isinstance(entry, dict))
+
+    async def remove_torrent(self, hash_val: str, delete_files: bool = False) -> dict:
+        try:
+            await self._rpc_request("torrent-remove", {"ids": [hash_val], "delete-local-data": bool(delete_files)})
+            return {"ok": True}
+        except Exception as exc:
+            return {"error": f"Transmission couldn't remove it: {exc}"}
+
     def _extract_tracker_error(self, torrent_info: dict) -> str:
         """Extracts a user-meaningful tracker/session error string when available."""
         direct_error = self._get_any(torrent_info, 'error_string', 'errorString', default='')
@@ -335,6 +347,12 @@ class TransmissionClient(TorrentClient):
                 mode,
                 str(e),
             )
+            if status_code == 421:
+                # Transmission's DNS-rebinding protection: it only answers host names it was told about.
+                host = urlsplit(self.base_url).hostname or "this host name"
+                raise Exception(f"Transmission refused the host name '{host}' (421 Misdirected Request). Add it to "
+                                "rpc-host-whitelist in Transmission's settings.json (or turn off "
+                                "rpc-host-whitelist-enabled), or use Transmission's IP address in the URL.")
             raise Exception(f"HTTP error communicating with Transmission: {e}")
         except RequestError as e:
             logger.error(
@@ -541,6 +559,7 @@ class TransmissionClient(TorrentClient):
                         'eta': t.get('eta', -1),
                         'state': self._map_status(t.get('status', 0)),
                         'tracker_error': self._extract_tracker_error(t),
+                        'mam_tracker': self._uses_mam_tracker(t),
                     }, hash_val=h)
             
             return {'torrents': self.normalize_torrent_info_map(torrents_by_hash)}
