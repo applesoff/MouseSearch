@@ -90,13 +90,18 @@
     function torrentLink(item) {
         const title = escapeHtml(item.title || `Torrent ${item.torrent_id}`);
         return item.torrent_id ? `<a href="#book=${encodeURIComponent(item.torrent_id)}" data-open-book="${escapeHtml(item.torrent_id)}"
-            data-title="${escapeHtml(item.title)}" class="link-body-emphasis fw-semibold">${title}</a>` : `<span class="fw-semibold">${title}</span>`;
+            data-title="${escapeHtml(item.title)}" data-hash="${escapeHtml(item.hash || '')}" class="link-body-emphasis fw-semibold">${title}</a>` : `<span class="fw-semibold">${title}</span>`;
     }
 
     // MAM's own figures: seeding time and deadline once finished, how far along before that.
     function progressText(item) {
         if (!item.finished) return `${item.percent_done}% downloaded`;
         return `seeded ${item.seeded_hours} of 72 hours${item.deadline ? ` · seed by ${escapeHtml(when(item.deadline))}` : ''}`;
+    }
+
+    // Seeding here or in another client (MAM has heard from it lately).
+    function isSeeding(item) {
+        return item.finished && (item.status === 'seeding' || item.status === 'elsewhere');
     }
 
     const STATUS_TONE = { seeding: 'text-success', elsewhere: 'text-success', downloading: 'text-primary', queued: 'text-body-secondary' };
@@ -173,8 +178,10 @@
         latest = data;
         const alerts = $('mam-health-alerts');
         alerts.innerHTML = (data.alerts || []).map((alert) => `
-            <div class="alert alert-${alert.tone === 'danger' ? 'danger' : 'warning'} small py-2 mb-2">
-              <i class="bi bi-exclamation-triangle-fill me-1"></i>${escapeHtml(alert.text)}</div>`).join('');
+            <div class="alert alert-${alert.tone === 'danger' ? 'danger' : 'warning'} small py-2 mb-2 d-flex align-items-start gap-2">
+              <span class="flex-grow-1"><i class="bi bi-exclamation-triangle-fill me-1"></i>${escapeHtml(alert.text)}</span>
+              ${alert.dismissible ? `<button type="button" class="btn btn-sm btn-link text-reset p-0 flex-shrink-0" data-dismiss-alert="${escapeHtml(alert.key)}"
+                title="Hide this until MyAnonaMouse reports a new one">Dismiss</button>` : ''}</div>`).join('');
 
         const unsat = data.unsat || {};
         const pct = unsat.limit ? Math.min(100, Math.round((unsat.count / unsat.limit) * 100)) : 0;
@@ -188,14 +195,17 @@
             </div>` : '';
 
         const risks = data.seeding_risks || [];
-        const listed = data.unsatisfied;
-        const unsatListHtml = Array.isArray(listed) && listed.length ? `
+        // Only the unsatisfied torrents that aren't seeding: those are the ones to look at.
+        const listed = Array.isArray(data.unsatisfied) ? data.unsatisfied.filter((item) => !isSeeding(item)) : data.unsatisfied;
+        const allSeeding = Array.isArray(listed) && !listed.length && data.unsatisfied.length;
+        const unsatListHtml = allSeeding ? `<div class="small text-body-secondary mb-3">All ${data.unsatisfied.length} unsatisfied torrent${data.unsatisfied.length === 1 ? ' is' : 's are'} seeding.</div>`
+            : Array.isArray(listed) && listed.length ? `
             <div class="accordion mb-3">
               <div class="accordion-item">
                 <h3 class="accordion-header">
                   <button class="accordion-button ${openLists.has('mam-unsat-list') ? '' : 'collapsed'} py-2 small" type="button" data-bs-toggle="collapse"
                     data-bs-target="#mam-unsat-list" aria-expanded="${openLists.has('mam-unsat-list')}" aria-controls="mam-unsat-list">
-                    List unsatisfied torrents
+                    Unsatisfied torrents not seeding
                     <span class="badge rounded-pill ${risks.length ? 'text-bg-danger' : 'text-bg-secondary'} ms-2 me-2">${listed.length}</span>
                   </button>
                 </h3>
@@ -331,6 +341,21 @@
                 openRemoveDialog(remove.dataset.removeDeleted);
                 return;
             }
+            const dismissAlert = event.target.closest('[data-dismiss-alert]');
+            if (dismissAlert) {
+                const key = dismissAlert.dataset.dismissAlert;
+                dismissAlert.disabled = true;
+                try {
+                    const response = await fetch(`${BASE}/api/mam-alerts/${encodeURIComponent(key)}`, {
+                        method: 'DELETE', headers: { Accept: 'application/json' } });
+                    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'Couldn\'t dismiss it.');
+                    if (latest) render({ ...latest, alerts: (latest.alerts || []).filter((alert) => alert.key !== key) });
+                } catch (error) {
+                    dismissAlert.disabled = false;
+                    window.showToast?.(error.message, 'danger');
+                }
+                return;
+            }
             const dismiss = event.target.closest('[data-dismiss-risk]');
             if (dismiss) {
                 dismiss.disabled = true;
@@ -348,8 +373,7 @@
             const link = event.target.closest('[data-open-book]');
             if (!link || typeof window.MouseSearchOpenBook !== 'function') return;
             event.preventDefault();
-            const found = await window.MouseSearchOpenBook(link.dataset.openBook, { title: link.dataset.title });
-            if (!found) window.showToast?.("Couldn't find that book on MyAnonaMouse anymore.", 'warning');
+            await window.MouseSearchOpenBook(link.dataset.openBook, { title: link.dataset.title, hash: link.dataset.hash });
         });
     });
 })();
